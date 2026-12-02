@@ -134,25 +134,28 @@ function generateProcedural(difficulty, seed) {
     return makeProblem(`procedural-${difficulty}-${suffix}`, 'Cadena de triángulos', difficulty, points, pairs);
 }
 
-const templates = FIGURES.map(([id, name, difficulty, points, pairs]) =>
+const templates = [...FIGURES, ...require('./trazo-figuras')].map(([id, name, difficulty, points, pairs]) =>
     makeProblem(id, name, difficulty, points, pairs));
+// Validate fixed graphs once, rather than solving the whole pool every round.
+const templatesByLevel = Object.fromEntries(LEVELS.map(level => [level,
+    templates.filter(figure => figure.difficulty === level && solutionFor(figure))]));
 
 function generateProblem(game) {
     if (!game || typeof game !== 'object') game = {};
     const difficulty = LEVELS.includes(game.trazoDifficulty) ? game.trazoDifficulty : 'facil';
     if (!Array.isArray(game.recentTrazos)) game.recentTrazos = [];
-    const pool = templates.filter(figure => figure.difficulty === difficulty && solutionFor(figure));
+    const pool = templatesByLevel[difficulty];
     let candidates = pool.filter(figure => !game.recentTrazos.includes(figure.id));
+    // If a caller supplies a stale or full history, fall back to the whole pool.
+    if (!candidates.length) candidates = pool;
     let problem;
-    // Alternate between curated silhouettes and procedural figures; for small
-    // difficulty pools the procedural fallback avoids immediate repetition.
-    if (candidates.length && Math.random() < 0.7) {
+    if (Math.random() < 0.9) {
         const chosen = candidates[Math.floor(Math.random() * candidates.length)];
         problem = { ...chosen, nodes: chosen.nodes.map(node => ({ ...node })), edges: chosen.edges.map(edge => ({ ...edge })) };
     } else {
-        let seed;
-        do { seed = Math.floor(Math.random() * 0x100000000).toString(36) + '-' + (game.trazoSequence = (Number.isSafeInteger(game.trazoSequence) ? game.trazoSequence : 0) + 1); }
-        while (game.recentTrazos.includes(`procedural-${difficulty}-${seed}`));
+        // A monotonic suffix prevents a constant RNG from repeating a recent seed.
+        const sequence = (game.trazoSequence = (Number.isSafeInteger(game.trazoSequence) && game.trazoSequence >= 0 && game.trazoSequence < Number.MAX_SAFE_INTEGER ? game.trazoSequence : 0) + 1);
+        const seed = `${Math.floor(Math.random() * 0x100000000).toString(36)}-${sequence}`;
         problem = generateProcedural(difficulty, seed);
     }
     const templateId = problem.id;
@@ -164,4 +167,4 @@ function generateProblem(game) {
     return problem;
 }
 
-module.exports = { generateProblem, checkAnswer, solutionFor, generateProcedural };
+module.exports = { generateProblem, checkAnswer, solutionFor, generateProcedural, FIGURAS_PREDEFINIDAS: templates };

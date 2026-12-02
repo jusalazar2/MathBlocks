@@ -8,6 +8,9 @@ const LEVELS = ['facil', 'medio', 'dificil'];
 const key = (a, b) => JSON.stringify([a, b].sort());
 const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 const EPS = 1e-8;
+// Coordinates are in a 100×100 viewBox. Eight units is a conservative
+// readability floor for adjacent targets, rather than merely non-overlap.
+const MIN_NODE_DISTANCE = 8;
 
 function onSegment(p, a, b) {
   return Math.abs(cross(a, b, p)) <= EPS &&
@@ -48,6 +51,13 @@ function assertProblem(problem, difficulty) {
     assert.ok(!coords.has(`${node.x},${node.y}`), 'distinct nodes must not overlap');
     coords.add(`${node.x},${node.y}`);
     nodes.set(node.id, node);
+  }
+  for (let i = 0; i < problem.nodes.length; i++) {
+    for (let j = i + 1; j < problem.nodes.length; j++) {
+      const a = problem.nodes[i], b = problem.nodes[j];
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= MIN_NODE_DISTANCE - EPS,
+        `vertices ${a.id} and ${b.id} must be separated by at least ${MIN_NODE_DISTANCE}`);
+    }
   }
   const ids = new Set(), pairs = new Set();
   const adj = new Map([...nodes.keys()].map(id => [id, []]));
@@ -100,6 +110,52 @@ function assertProblem(problem, difficulty) {
   assert.equal(trazo.checkAnswer(path, problem), true);
   assert.equal(trazo.checkAnswer([...path].reverse(), problem), true, 'undirected trails work in reverse');
   return path;
+}
+
+// Compare drawings as embedded undirected graphs under any similarity
+// transformation (translation, rotation, reflection and uniform scale).
+// Enumerating a mapped ordered pair determines each possible transform; IDs,
+// array order and edge direction have no bearing on the result.
+function geometricallyEquivalent(left, right) {
+  if (left.nodes.length !== right.nodes.length || left.edges.length !== right.edges.length) return false;
+  const [a, b] = left.nodes;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const norm = dx * dx + dy * dy;
+  if (norm < EPS) throw new Error('similarity comparison requires distinct nodes');
+  const targetEdges = new Set(right.edges.map(edge => key(edge.a, edge.b)));
+  for (const u of right.nodes) for (const v of right.nodes) {
+    if (u === v) continue;
+    const ux = v.x - u.x, uy = v.y - u.y;
+    for (const reflected of [false, true]) {
+      // Reflection in the x axis before rotation/scale, if requested.
+      const sy = reflected ? -dy : dy;
+      const real = (ux * dx + uy * sy) / norm;
+      const imag = (uy * dx - ux * sy) / norm;
+      const mapped = new Map();
+      const claimed = new Set();
+      for (const node of left.nodes) {
+        const x = node.x - a.x, y = (node.y - a.y) * (reflected ? -1 : 1);
+        const tx = u.x + real * x - imag * y;
+        const ty = u.y + imag * x + real * y;
+        const match = right.nodes.find(candidate => !claimed.has(candidate.id) &&
+          Math.hypot(candidate.x - tx, candidate.y - ty) <= 1e-6);
+        if (!match) break;
+        mapped.set(node.id, match.id);
+        claimed.add(match.id);
+      }
+      if (mapped.size === left.nodes.length &&
+          left.edges.every(edge => targetEdges.has(key(mapped.get(edge.a), mapped.get(edge.b))))) return true;
+    }
+  }
+  return false;
+}
+
+function transformed(problem, fn) {
+  const ids = new Map(problem.nodes.map((node, i) => [node.id, `renamed-${i}`]));
+  return {
+    nodes: [...problem.nodes].reverse().map(node => ({ id: ids.get(node.id), ...fn(node) })),
+    edges: [...problem.edges].reverse().map(edge => ({ a: ids.get(edge.b), b: ids.get(edge.a) }))
+  };
 }
 
 function withRandom(value, fn) {
@@ -158,25 +214,143 @@ test('generated games satisfy the contract and avoid recent repeats, including c
   }
 });
 
-test('all 16 named templates are available, planar, connected and solvable', () => {
-  const found = new Map();
-  withRandom(0, () => {
-    for (const difficulty of LEVELS) {
-      const game = { trazoDifficulty: difficulty };
-      for (let i = 0; i < 120; i++) {
-        const p = trazo.generateProblem(game);
-        if (!p.templateId.startsWith('procedural-')) {
-          assertProblem(p, difficulty);
-          found.set(p.templateId, difficulty);
-        }
-      }
-    }
-  });
+test('similarity oracle recognizes transformations, reordering and changed graph topology', () => {
+  const p = {
+    nodes: [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 3, y: 0 },
+      { id: 'c', x: 1, y: 2 }, { id: 'd', x: 5, y: 4 }],
+    edges: [{ a: 'a', b: 'b' }, { a: 'b', b: 'c' }, { a: 'c', b: 'd' }]
+  };
+  const angle = Math.PI / 7, c = Math.cos(angle), s = Math.sin(angle);
+  for (const fn of [
+    n => ({ x: n.x + 13, y: n.y - 7 }),
+    n => ({ x: c * n.x - s * n.y, y: s * n.x + c * n.y }),
+    n => ({ x: -n.x, y: n.y }),
+    n => ({ x: 2.4 * n.x, y: 2.4 * n.y }),
+    n => ({ x: 5 + 2 * (-c * n.x - s * n.y), y: 11 + 2 * (-s * n.x + c * n.y) })
+  ]) assert.ok(geometricallyEquivalent(p, transformed(p, fn)));
+  const stretched = transformed(p, n => ({ x: 2 * n.x, y: n.y }));
+  assert.equal(geometricallyEquivalent(p, stretched), false, 'non-uniform scaling is not a similarity');
+  const changed = transformed(p, n => ({ x: n.x, y: n.y }));
+  changed.edges[0] = { a: 'renamed-0', b: 'renamed-3' };
+  assert.equal(geometricallyEquivalent(p, changed), false, 'same points with different edges are different drawings');
+});
+
+test('geometry oracle rejects crossings, implicit vertices and insufficient separation', () => {
+  const figure = (points, pairs) => ({ type: 'trazo', id: 'fixture', name: 'Fixture', difficulty: 'facil',
+    nodes: points.map(([x, y], i) => ({ id: `n${i}`, x, y })),
+    edges: pairs.map(([a, b], i) => ({ id: `e${i}`, a: `n${a}`, b: `n${b}` })) });
+  const crossing = figure([[10, 10], [90, 90], [10, 90], [90, 10]],
+    [[0, 1], [1, 2], [2, 3], [3, 0]]);
+  assert.throws(() => assertProblem(crossing, 'facil'), /cross without a shared vertex/);
+  const implicit = figure([[10, 50], [90, 50], [50, 50], [50, 90]],
+    [[0, 1], [1, 2], [2, 3], [3, 0]]);
+  assert.throws(() => assertProblem(implicit, 'facil'), /passes through unrelated vertex/);
+  const overlap = figure([[10, 50], [90, 50], [50, 50]], [[0, 1], [0, 2], [1, 2]]);
+  assert.throws(() => assertProblem(overlap, 'facil'), /passes through unrelated vertex/);
+  const close = figure([[10, 10], [15, 10], [50, 50]], [[0, 1], [1, 2], [2, 0]]);
+  assert.throws(() => assertProblem(close, 'facil'), /separated by at least/);
+});
+
+test('fixed exported catalogue has at least 100 figures', () => {
+  const catalogue = trazo.FIGURAS_PREDEFINIDAS;
+  assert.ok(Array.isArray(catalogue), 'FIGURAS_PREDEFINIDAS must be an exported array of figure objects');
+  assert.ok(catalogue.length >= 100, `expected at least 100 fixed figures, got ${catalogue.length}`);
+});
+
+test('all 16 original figures remain available', () => {
+  const ids = new Set(trazo.FIGURAS_PREDEFINIDAS.map(p => p.id));
   for (const id of ['casita', 'sobre', 'bandera', 'cometa', 'pez', 'montana', 'arbol', 'cohete',
     'barco', 'molino', 'flor', 'reloj', 'edificio', 'castillo', 'corona', 'escalera']) {
-    assert.ok(found.has(id), `missing template ${id}`);
+    assert.ok(ids.has(id), `missing original figure ${id}`);
   }
-  assert.equal(found.size, 16);
+});
+
+test('every catalogue figure is planar, well spaced, connected and Eulerian', () => {
+  const catalogue = trazo.FIGURAS_PREDEFINIDAS;
+  assert.ok(Array.isArray(catalogue));
+  const ids = new Set(), count = Object.fromEntries(LEVELS.map(level => [level, 0]));
+  for (const figure of catalogue) {
+    assert.ok(LEVELS.includes(figure.difficulty), `unknown difficulty in ${figure.id}`);
+    assert.ok(!ids.has(figure.id), `duplicate figure id ${figure.id}`);
+    ids.add(figure.id);
+    count[figure.difficulty]++;
+    try { assertProblem(figure, figure.difficulty); }
+    catch (error) { throw new Error(`invalid catalogue figure ${figure.id}: ${error.message}`, { cause: error }); }
+  }
+  for (const level of LEVELS) assert.ok(count[level] >= 10, `${level} needs at least 10 distinct figures`);
+});
+
+test('difficult figures have decisions and are never simple cycles', () => {
+  for (const figure of trazo.FIGURAS_PREDEFINIDAS.filter(p => p.difficulty === 'dificil')) {
+    const degree = new Map(figure.nodes.map(node => [node.id, 0]));
+    for (const edge of figure.edges) {
+      degree.set(edge.a, degree.get(edge.a) + 1);
+      degree.set(edge.b, degree.get(edge.b) + 1);
+    }
+    assert.ok([...degree.values()].some(d => d >= 3), `${figure.id} is not branching`);
+  }
+  assert.equal(trazo.FIGURAS_PREDEFINIDAS.find(p => p.id === 'b-buho').difficulty, 'medio');
+  assert.equal(trazo.FIGURAS_PREDEFINIDAS.find(p => p.id === 'flor-petalos').difficulty, 'dificil');
+});
+
+test('each level includes structurally branching figures, not only contours', () => {
+  for (const level of LEVELS) {
+    const branching = trazo.FIGURAS_PREDEFINIDAS.filter(p => {
+      if (p.difficulty !== level) return false;
+      const degree = new Map(p.nodes.map(n => [n.id, 0]));
+      for (const edge of p.edges) {
+        degree.set(edge.a, degree.get(edge.a) + 1);
+        degree.set(edge.b, degree.get(edge.b) + 1);
+      }
+      return [...degree.values()].filter(d => d >= 3).length >= 2;
+    });
+    assert.ok(branching.length >= 8, `${level} needs at least 8 branching designs, got ${branching.length}`);
+  }
+});
+
+test('fixed catalogue contains at least 100 similarity-distinct embedded graphs', () => {
+  const catalogue = trazo.FIGURAS_PREDEFINIDAS;
+  assert.ok(Array.isArray(catalogue));
+  const unique = [];
+  for (const figure of catalogue) {
+    if (!unique.some(other => geometricallyEquivalent(other, figure))) unique.push(figure);
+  }
+  assert.ok(unique.length >= 100,
+    `expected at least 100 geometrically distinct figures, got ${unique.length} from ${catalogue.length}`);
+});
+
+test('fixed catalogue generation respects difficulty, history and defensive copying', () => {
+  const catalogue = trazo.FIGURAS_PREDEFINIDAS;
+  assert.ok(Array.isArray(catalogue));
+  const byId = new Map(catalogue.map(p => [p.id, p]));
+  for (const level of LEVELS) withRandom(0, () => {
+    const game = { trazoDifficulty: level, recentTrazos: [] };
+    for (let i = 0; i < 40; i++) {
+      const history = [...game.recentTrazos];
+      const p = trazo.generateProblem(game);
+      assert.ok(byId.has(p.templateId), `${p.templateId} is not from the fixed catalogue`);
+      assert.equal(byId.get(p.templateId).difficulty, level);
+      assert.ok(!history.includes(p.templateId), 'do not reuse a recent template');
+      assert.deepEqual(game.recentTrazos, [...history, p.templateId].slice(-8));
+      assert.deepEqual(p.nodes, byId.get(p.templateId).nodes);
+      assert.deepEqual(p.edges, byId.get(p.templateId).edges);
+      assert.notEqual(p.nodes, byId.get(p.templateId).nodes);
+      assert.notEqual(p.nodes[0], byId.get(p.templateId).nodes[0]);
+      assert.notEqual(p.edges[0], byId.get(p.templateId).edges[0]);
+      assert.notEqual(p.id, p.templateId);
+    }
+  });
+  withRandom(0, () => {
+    assert.equal(trazo.generateProblem({ trazoDifficulty: 'invalid' }).difficulty, 'facil');
+    assert.equal(trazo.generateProblem({}).difficulty, 'facil');
+  });
+  withRandom(0.999999, () => {
+    for (const level of LEVELS) {
+      const problem = trazo.generateProblem({ trazoDifficulty: level });
+      assert.ok(problem.templateId.startsWith(`procedural-${level}-`));
+      assertProblem(problem, level);
+    }
+  });
 });
 
 test('solutions reject partial, repeated, nonexistent, malformed and oversized paths', () => {

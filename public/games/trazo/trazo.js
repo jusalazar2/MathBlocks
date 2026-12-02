@@ -2,7 +2,12 @@
 (function () {
     'use strict';
     const NS = 'http://www.w3.org/2000/svg';
-    const RADIUS = 5.5;
+    const MOUSE_RADIUS = 5.5;
+    // En pantallas pequeñas se busca un blanco de 44 px, sin invadir el
+    // espacio de otros nodos o segmentos. La geometría prevalece sobre el tamaño.
+    const TOUCH_RADIUS = 9;
+    const TARGET_PX = 22;
+    const NEIGHBOR_FRACTION = 0.45;
     const byId = id => document.getElementById(id);
     const svgElement = (tag, attrs) => {
         const el = document.createElementNS(NS, tag);
@@ -13,7 +18,7 @@
     const game = {
         root: null, board: null, problem: null, key: null, latest: null,
         nodes: new Map(), edges: [], route: [], used: new Set(), pointer: null,
-        lastPoint: null, pending: false, finished: false, error: '', observer: null,
+        lastPoint: null, pointerType: null, pending: false, finished: false, error: '', observer: null,
         controlObserver: null, timer: null, listeners: null,
         solution: null, solutionStep: 0, solutionTimer: null,
 
@@ -153,16 +158,42 @@
             } catch (_) { return null; }
         },
 
+        radius(node, pointerType) {
+            let radius = MOUSE_RADIUS;
+            if (pointerType === 'touch' || pointerType === 'pen') {
+                // Usar el mayor eje evita ampliar demasiado un blanco con una
+                // transformación no uniforme; normalmente el SVG es uniforme.
+                const m = this.board.getScreenCTM();
+                const scale = m && Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+                radius = Number.isFinite(scale) && scale > 0 ? Math.max(MOUSE_RADIUS, Math.min(TOUCH_RADIUS, TARGET_PX / scale)) : TOUCH_RADIUS;
+            }
+            for (const other of this.nodes.values()) {
+                if (other.id !== node.id) radius = Math.min(radius, Math.hypot(node.x - other.x, node.y - other.y) * NEIGHBOR_FRACTION);
+            }
+            // Un punto puede estar cerca de un segmento que no lo toca. Evita
+            // detectar ese punto cuando se recorre legítimamente dicho segmento.
+            for (const edge of this.edges) {
+                if (edge.a === node.id || edge.b === node.id) continue;
+                const a = this.nodes.get(edge.a), b = this.nodes.get(edge.b);
+                const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+                const t = length ? Math.max(0, Math.min(1, ((node.x - a.x) * dx + (node.y - a.y) * dy) / length)) : 0;
+                radius = Math.min(radius, Math.hypot(node.x - a.x - t * dx, node.y - a.y - t * dy) * 0.8);
+            }
+            return radius;
+        },
+
         down(e) {
             if (!this.allowed() || this.pointer !== null || e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) return;
             const point = this.point(e);
             if (!point) return;
-            const candidates = [...this.nodes.values()].map(node => ({ node, distance: Math.hypot(point.x - node.x, point.y - node.y) })).filter(item => item.distance <= RADIUS).sort((a, b) => a.distance - b.distance);
-            if (!candidates.length) return;
+            const candidates = [...this.nodes.values()].map(node => ({ node, distance: Math.hypot(point.x - node.x, point.y - node.y) })).filter(item => item.distance <= this.radius(item.node, e.pointerType)).sort((a, b) => a.distance - b.distance);
+            // Dos nodos coincidentes no tienen una selección inequívoca.
+            if (!candidates.length || (candidates.length > 1 && Math.abs(candidates[0].distance - candidates[1].distance) < 0.0000001)) return;
             e.preventDefault();
             this.pointer = e.pointerId;
+            this.pointerType = e.pointerType;
             this.route = [candidates[0].node.id]; this.used.clear(); this.lastPoint = point; this.error = '';
-            try { this.board.setPointerCapture(e.pointerId); } catch (_) { this.cancelSilently(); this.draw(); this.refresh(); return; }
+            try { this.board.setPointerCapture(e.pointerId); } catch (_) { this.cancelSilently(); this.error = 'No se pudo iniciar el trazo. Inténtalo de nuevo; no cuenta como intento.'; this.draw(); this.refresh(); return; }
             this.draw(point); this.refresh();
         },
 
@@ -172,7 +203,8 @@
             const dx = end.x - start.x, dy = end.y - start.y, len = dx * dx + dy * dy;
             if (!len) return null;
             const fx = start.x - node.x, fy = start.y - node.y;
-            const b = 2 * (fx * dx + fy * dy), c = fx * fx + fy * fy - RADIUS * RADIUS;
+            const radius = this.radius(node, this.pointerType);
+            const b = 2 * (fx * dx + fy * dy), c = fx * fx + fy * fy - radius * radius;
             const disc = b * b - 4 * len * c;
             if (disc < 0) return null;
             const enter = (-b - Math.sqrt(disc)) / (2 * len), exit = (-b + Math.sqrt(disc)) / (2 * len);
@@ -230,12 +262,14 @@
         },
         cancel(e) {
             if (this.pointer !== e.pointerId) return;
-            if (this.allowed()) this.fail('incompleto');
-            else { this.cancelSilently(); this.draw(); this.refresh(); }
+            const wasAllowed = this.allowed();
+            this.cancelSilently();
+            if (wasAllowed) this.error = 'El navegador interrumpió el trazo. No cuenta como intento; inténtalo de nuevo.';
+            this.draw(); this.refresh();
         },
         reset() { if (this.pointer !== null && this.allowed()) this.fail('reiniciado'); },
         release() {
-            const pointer = this.pointer; this.pointer = null; this.lastPoint = null;
+            const pointer = this.pointer; this.pointer = null; this.pointerType = null; this.lastPoint = null;
             if (pointer !== null && this.board) {
                 try { if (this.board.hasPointerCapture(pointer)) this.board.releasePointerCapture(pointer); } catch (_) { /* captura ya liberada */ }
             }
