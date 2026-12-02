@@ -37,6 +37,60 @@ const voiceController = window.MathBlocksVoice.createVoiceController({
 let myIdentity = null; 
 let isHost = false;
 let localPlayers = [];
+let roomCode = null;
+let pendingIdentity = null;
+let reconnectIdentity = null;
+let awaitingRejoin = false;
+let latestGameData = null;
+let uiRevision = 0;
+
+function disableAnswerControls() {
+    answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
+    voiceController.sync();
+}
+
+function canAnswer(gameData) {
+    const player = gameData && gameData.players[gameData.currentPlayerIndex];
+    return !!(socket.connected && myIdentity && myIdentity !== 'Espectador' && player &&
+        player.name === myIdentity && player.connected && player.socketId === socket.id && !gameData.transitionPending);
+}
+
+function showRoomIdentity(identity) {
+    myIdentity = identity;
+    identityModal.classList.remove('active');
+    sidebar.style.display = '';
+    document.body.classList.add('in-room');
+    gameControlsArea.style.display = 'flex';
+    identityDisplay.style.display = 'block';
+    document.getElementById('btn-leave-room').style.display = 'inline-block';
+    myNameText.textContent = identity === 'Espectador' ? 'Espectador 👀' : identity;
+    const toggleBtn = document.getElementById('btn-toggle-player');
+    toggleBtn.style.display = isHost ? 'inline-block' : 'none';
+    toggleBtn.textContent = identity === 'Espectador' ? '🎮 Unirme' : '👀 Volver a mirar';
+    toggleBtn.style.background = identity === 'Espectador' ? '#2ECC71' : '#F39C12';
+    hostControls.style.display = isHost ? 'block' : 'none';
+}
+
+function requestIdentity(name) {
+    if (!socket.connected || pendingIdentity) return;
+    pendingIdentity = name;
+    document.querySelectorAll('.identity-btn').forEach(btn => { btn.disabled = true; });
+    socket.emit('claimIdentity', name);
+}
+
+function renderIdentityChoices(gameData) {
+    localPlayers = gameData.players;
+    const container = document.getElementById('available-players-container');
+    container.innerHTML = '';
+    gameData.players.forEach(p => {
+        const btn = document.createElement('button');
+        btn.className = 'identity-btn';
+        btn.textContent = p.name + (p.connected ? ' (Ya en uso)' : '');
+        btn.disabled = p.connected || !!pendingIdentity;
+        if (!p.connected) btn.onclick = () => requestIdentity(p.name);
+        container.appendChild(btn);
+    });
+}
 
 // --- MEMORIA CACHÉ PARA LOS MÓDULOS ---
 const gameCache = {}; 
@@ -98,82 +152,58 @@ document.getElementById('btn-join-game').addEventListener('click', () => {
     if(code.length > 0) socket.emit('joinGame', code);
 });
 
-socket.on('errorMsg', (msg) => alert(msg));
+socket.on('errorMsg', (msg) => {
+    if (awaitingRejoin) {
+        // A missing room (for example, after the host left) cannot be restored.
+        awaitingRejoin = false;
+        reconnectIdentity = null;
+        roomCode = null;
+        identityModal.classList.remove('active');
+        disableAnswerControls();
+    }
+    alert(msg);
+});
 
 
 // --- SELECCIÓN DE IDENTIDAD Y ESPECTADOR ---
 socket.on('roomFound', (data) => {
     setupModal.classList.remove('active');
     joinModal.classList.remove('active');
-    
-    isHost = data.isHost; 
-    document.getElementById('display-room-code').textContent = data.roomCode;
-    
-    // 🐛 BUGFIX: Guardamos los jugadores en la memoria local inmediatamente
-    localPlayers = data.gameData.players;
-    
-    const container = document.getElementById('available-players-container');
-    container.innerHTML = '';
-    data.gameData.players.forEach(p => {
-        const btn = document.createElement('button');
-        btn.className = 'identity-btn';
-        btn.textContent = p.name;
-        
-        if (p.connected) {
-            btn.disabled = true;
-            btn.textContent += ' (Ya en uso)';
-        } else {
-            btn.onclick = () => {
-                myIdentity = p.name;
-                socket.emit('claimIdentity', p.name);
-                identityModal.classList.remove('active');
-                
-                sidebar.style.display = '';
-                document.body.classList.add('in-room');
-                gameControlsArea.style.display = 'flex';
-                identityDisplay.style.display = 'block';
-                document.getElementById('btn-leave-room').style.display = 'inline-block';
-                myNameText.textContent = myIdentity;
-                
-                // Si es el Host quien elige jugador, le damos el botón naranja para salir
-                const toggleBtn = document.getElementById('btn-toggle-player');
-                if (isHost) {
-                    toggleBtn.style.display = 'inline-block';
-                    toggleBtn.textContent = '👀 Volver a mirar';
-                    toggleBtn.style.background = '#F39C12'; // Naranja
-                } else {
-                    toggleBtn.style.display = 'none'; // Los jugadores normales no pueden salir a espectador
-                }
-                
-                if(isHost) hostControls.style.display = 'block'; 
-            };
-        }
-        container.appendChild(btn);
-    });
-
+    roomCode = data.roomCode;
+    isHost = !!data.isHost;
+    document.getElementById('display-room-code').textContent = roomCode;
+    latestGameData = data.gameData;
+    renderIdentityChoices(data.gameData);
     document.getElementById('btn-spectator').onclick = () => {
-        myIdentity = 'Espectador';
-        identityModal.classList.remove('active');
-        
-        sidebar.style.display = '';
-        document.body.classList.add('in-room');
-        gameControlsArea.style.display = 'flex';
-        identityDisplay.style.display = 'block';
-        document.getElementById('btn-leave-room').style.display = 'inline-block';
-        myNameText.textContent = 'Espectador 👀';
-        
-        // 🐛 BUGFIX: Dibuja el panel lateral y el juego aunque seamos solo espectadores
-        updateGameUI(data.gameData);
-
-        // Prepara el botón verde por si el Host quiere entrar al juego luego
-        const toggleBtn = document.getElementById('btn-toggle-player');
-        toggleBtn.style.display = 'inline-block';
-        toggleBtn.textContent = '🎮 Unirme';
-        toggleBtn.style.background = '#2ECC71'; // Verde
-
-        if(isHost) hostControls.style.display = 'block'; 
+        // No cancelar localmente un claim que ya está en el servidor.
+        if (pendingIdentity) return;
+        reconnectIdentity = null;
+        showRoomIdentity('Espectador');
+        updateGameUI(latestGameData);
     };
-    
+
+    if (awaitingRejoin) {
+        awaitingRejoin = false;
+        const desired = reconnectIdentity;
+        if (desired === 'Espectador') {
+            reconnectIdentity = null;
+            showRoomIdentity('Espectador');
+            updateGameUI(data.gameData);
+            return;
+        }
+        if (desired) {
+            identityModal.classList.add('active');
+            // The old socket may not have been released yet. Do not bind the
+            // client to the identity if the fresh room snapshot says it is busy.
+            if (data.gameData.players.some(p => p.name === desired && !p.connected)) {
+                requestIdentity(desired);
+            } else {
+                reconnectIdentity = null;
+                alert('No se pudo recuperar ese jugador. Selecciona otro o mira como espectador.');
+            }
+            return;
+        }
+    }
     identityModal.classList.add('active');
 });
 
@@ -275,8 +305,11 @@ async function loadGameModule(operation) {
 
 // --- ACTUALIZACIÓN VISUAL DEL JUEGO (ORQUESTADOR) ---
 async function updateGameUI(gameData) {
-    // No permitir que una transcripción tardía responda otra pregunta o turno.
+    // Invalidate asynchronous module loads when a newer state arrives.
+    const revision = ++uiRevision;
+    latestGameData = gameData;
     voiceController.cancel();
+    disableAnswerControls();
     localPlayers = gameData.players;
     renderSidebar(gameData);
     
@@ -285,7 +318,9 @@ async function updateGameUI(gameData) {
     });
 
     // 🚀 ORQUESTACIÓN: Cargamos el juego y descubrimos cómo se llama su módulo JS
-    currentGameModuleObj = await loadGameModule(gameData.currentOperation);
+    const moduleName = await loadGameModule(gameData.currentOperation);
+    if (revision !== uiRevision || !socket.connected) return;
+    currentGameModuleObj = moduleName;
 
     // 1. HUD Global (Controlado por app.js)
     const interactionCard = document.querySelector('.interaction-card');
@@ -326,7 +361,7 @@ async function updateGameUI(gameData) {
         const playerInTurn = gameData.players[gameData.currentPlayerIndex];
         currentPlayerDisplay.textContent = playerInTurn ? `Turno de: ${playerInTurn.name}` : 'Esperando...';
         
-        if (playerInTurn && myIdentity === playerInTurn.name && socket.connected) {
+        if (canAnswer(gameData)) {
             answerInput.disabled = false; verifyBtn.disabled = false; idkBtn.disabled = false;
             answerInput.placeholder = "¡Tu turno!"; answerInput.focus();
         } else {
@@ -370,11 +405,56 @@ async function updateGameUI(gameData) {
 
 // Eventos desde el Servidor
 socket.on('disconnect', () => {
+    ++uiRevision;
     voiceController.cancel();
-    answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
-    voiceController.sync();
+    disableAnswerControls();
+    pendingIdentity = null;
+    if (roomCode && !isHost) {
+        if (myIdentity) reconnectIdentity = myIdentity;
+        awaitingRejoin = true;
+    } else if (roomCode && isHost) {
+        // The server closes the room when its host disconnects.
+        roomCode = null;
+        reconnectIdentity = null;
+        awaitingRejoin = false;
+        isHost = false;
+        hostControls.style.display = 'none';
+        document.getElementById('btn-toggle-player').style.display = 'none';
+        feedbackMessage.textContent = 'La conexión del anfitrión se perdió y la sala se cerró.';
+    }
+    myIdentity = null;
+    myNameText.textContent = '';
 });
-socket.on('syncState', async (data) => await updateGameUI(data.gameData));
+socket.on('connect', () => {
+    if (awaitingRejoin && roomCode) socket.emit('joinGame', roomCode);
+});
+socket.on('syncState', async (data) => {
+    if (pendingIdentity && data.gameData.players.some(p =>
+        p.name === pendingIdentity && p.connected && p.socketId === socket.id)) {
+        const confirmed = pendingIdentity;
+        pendingIdentity = null;
+        reconnectIdentity = null;
+        showRoomIdentity(confirmed);
+    }
+    await updateGameUI(data.gameData);
+});
+socket.on('identityRejected', ({ message, gameData }) => {
+    pendingIdentity = null;
+    reconnectIdentity = null;
+    disableAnswerControls();
+    if (myIdentity === 'Espectador') showRoomIdentity('Espectador');
+    if (gameData) {
+        renderIdentityChoices(gameData);
+        updateGameUI(gameData);
+    }
+    identityModal.classList.add('active');
+    alert(message || 'No se pudo seleccionar ese jugador.');
+});
+socket.on('answerRejected', ({ message, gameData }) => {
+    feedbackMessage.textContent = message || 'Respuesta inválida.';
+    feedbackMessage.className = 'feedback error';
+    if (gameData) updateGameUI(gameData);
+});
 socket.on('newProblem', async (gameData) => {
     answerInput.value = ''; feedbackMessage.textContent = "";
     await updateGameUI(gameData);
@@ -388,6 +468,8 @@ socket.on('answerResult', (data) => {
     window.MathBlocksVoice.speakFeedback(data, window);
 
     if (data.isCorrect === true) {
+        if (latestGameData) latestGameData = { ...latestGameData, transitionPending: true };
+        disableAnswerControls();
         feedbackMessage.textContent = data.operation !== 'piramide' && data.correctAnswer != null
             ? `¡Correcto! La respuesta es ${data.correctAnswer}. 🎉` : "¡Excelente! 🎉";
         feedbackMessage.className = "feedback success";
@@ -404,6 +486,8 @@ socket.on('answerResult', (data) => {
         }
         
     } else if (data.isCorrect === 'skipped') {
+        if (latestGameData) latestGameData = { ...latestGameData, transitionPending: true };
+        disableAnswerControls();
         feedbackMessage.textContent = `La respuesta es: ${data.correctAnswer} 👀`;
         feedbackMessage.className = "feedback";
         feedbackMessage.style.color = "#F39C12"; 
@@ -420,13 +504,14 @@ socket.on('answerResult', (data) => {
         feedbackMessage.style.color = ""; 
         appWrapper.classList.add('shake-animation');
         
-        // 🔓 MAGIA: Volvemos a desbloquear los botones para que lo intente de nuevo
-        answerInput.disabled = false; 
-        verifyBtn.disabled = false; 
-        idkBtn.disabled = false;
-        
-        answerInput.value = ""; 
-        answerInput.focus();
+        // El resultado se difunde a todos; solo quien tiene el turno puede reintentar.
+        if (canAnswer(latestGameData)) {
+            answerInput.disabled = false;
+            verifyBtn.disabled = false;
+            idkBtn.disabled = false;
+            answerInput.value = '';
+            answerInput.focus();
+        }
         voiceController.sync();
     }
 });
@@ -560,6 +645,16 @@ if (btnEndGame) {
 
 // 2. Escuchar cuando el servidor dice que el juego terminó y armar el Super Podio
 socket.on('gameEnded', (data) => {
+    roomCode = null;
+    awaitingRejoin = false;
+    reconnectIdentity = null;
+    pendingIdentity = null;
+    myIdentity = null;
+    isHost = false;
+    ++uiRevision;
+    disableAnswerControls();
+    hostControls.style.display = 'none';
+    document.getElementById('btn-toggle-player').style.display = 'none';
     const players = data.players;
     const podiumContainer = document.getElementById('podium-container');
     podiumContainer.innerHTML = '';
@@ -709,35 +804,11 @@ if (btnUpdateBanderas) {
 const btnTogglePlayer = document.getElementById('btn-toggle-player');
 if (btnTogglePlayer) {
     btnTogglePlayer.addEventListener('click', () => {
+        if (!socket.connected || pendingIdentity || !myIdentity) return;
         
         if (myIdentity === 'Espectador') {
             // 1. Quiere unirse: Le mostramos las plazas disponibles
-            const container = document.getElementById('available-players-container');
-            container.innerHTML = '';
-            
-            localPlayers.forEach(p => {
-                const btn = document.createElement('button');
-                btn.className = 'identity-btn';
-                btn.textContent = p.name;
-                
-                if (p.connected) {
-                    btn.disabled = true;
-                    btn.textContent += ' (Ya en uso)';
-                } else {
-                    btn.onclick = () => {
-                        myIdentity = p.name;
-                        socket.emit('claimIdentity', p.name);
-                        identityModal.classList.remove('active');
-                        myNameText.textContent = myIdentity;
-                        
-                        // Transformamos el botón a "Volver a mirar"
-                        btnTogglePlayer.textContent = '👀 Volver a mirar';
-                        btnTogglePlayer.style.background = '#F39C12'; // Naranja
-                    };
-                }
-                container.appendChild(btn);
-            });
-            
+            if (latestGameData) renderIdentityChoices(latestGameData);
             identityModal.classList.add('active');
             
         } else {

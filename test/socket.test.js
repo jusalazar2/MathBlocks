@@ -72,6 +72,14 @@ test('Socket.IO create, join, claim, answer, turn advance and host termination',
   luis.emit('claimIdentity', 'Luis');
   state = (await host.next('syncState')).gameData;
   assert.equal(state.players[1].connected, true);
+  // Invalid syntax is reported only to the player in turn and does not count
+  // as a wrong answer or reveal a rejection to the rest of the room.
+  ana.emit('checkAnswer', '1.5');
+  const rejected = await ana.next('answerRejected');
+  assert.match(rejected.message, /inválida/);
+  assert.equal(rejected.gameData.players[0].stats.suma.mal, 0);
+  assert.equal(host.queue.some(event => event.name === 'answerRejected'), false);
+  assert.equal(luis.queue.some(event => event.name === 'answerRejected'), false);
   // Spectators and players outside their turn cannot act on behalf of Ana.
   host.emit('checkAnswer', String(state.currentProblem.answer));
   luis.emit('changeOperation', 'division');
@@ -92,4 +100,55 @@ test('Socket.IO create, join, claim, answer, turn advance and host termination',
   assert.equal(ended.players[0].stats.suma.bien, 1);
   luis.emit('joinGame', code);
   assert.equal(typeof (await luis.next('errorMsg')), 'string');
+});
+
+test('disconnecting player can rejoin and claim only an available identity; host disconnect closes room', { timeout: 15000 }, async t => {
+  const port = await unusedPort();
+  const child = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env: { ...process.env, PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  t.after(() => child.kill());
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${stderr}`)), 5000);
+    child.stdout.once('data', () => { clearTimeout(timer); resolve(); });
+    child.once('error', error => { clearTimeout(timer); reject(error); });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error(`Server exited: ${code}: ${stderr}`)); });
+  });
+  const host = new Client(port), ana = new Client(port), other = new Client(port);
+  const clients = [host, ana, other];
+  t.after(() => clients.forEach(client => client.close()));
+  await Promise.all(clients.map(client => client.ready));
+  host.emit('createGame', { players: [{ name: 'Ana' }, { name: 'Luis' }], maxSuma: 10, maxResta: 10 });
+  const code = (await host.next('roomFound')).roomCode;
+  ana.emit('joinGame', code); other.emit('joinGame', code);
+  await Promise.all([ana.next('roomFound'), other.next('roomFound')]);
+  ana.emit('claimIdentity', 'Ana');
+  await host.next('syncState');
+  other.emit('claimIdentity', 'Luis');
+  await host.next('syncState');
+  ana.close();
+  let state = await host.next('newProblem');
+  assert.equal(state.players[0].connected, false);
+  assert.equal(state.currentPlayerIndex, 1);
+  state = (await host.next('syncState')).gameData;
+  assert.equal(state.players[0].connected, false);
+  const reconnected = new Client(port); clients.push(reconnected); await reconnected.ready;
+  reconnected.emit('joinGame', code);
+  assert.equal((await reconnected.next('roomFound')).isHost, false);
+  reconnected.emit('claimIdentity', 'Luis');
+  assert.match((await reconnected.next('identityRejected')).message, /jugador/);
+  reconnected.emit('claimIdentity', 'Ana');
+  state = (await reconnected.next('syncState')).gameData;
+  assert.equal(state.players[0].connected, true);
+  assert.equal(state.currentPlayerIndex, 1);
+  // A rejoined participant never inherits host powers.
+  reconnected.emit('endGame', code);
+  reconnected.emit('updateConfig', { operation: 'suma', limit: 123 });
+  other.emit('checkAnswer', String(state.currentProblem.answer + 1));
+  assert.equal((await host.next('answerResult')).players[1].stats.suma.mal, 1);
+  host.close();
+  await other.next('gameEnded');
+  const outsider = new Client(port); clients.push(outsider); await outsider.ready;
+  outsider.emit('joinGame', code);
+  assert.match(await outsider.next('errorMsg'), /no encontrado/i);
 });
