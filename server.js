@@ -182,8 +182,10 @@ io.on('connection', (socket) => {
                     }
                 }
                 io.to(roomCode).emit('syncState', { roomCode, gameData: game });
+                return;
             }
         }
+        socket.emit('identityRejected', { message: 'No se pudo seleccionar ese jugador.', gameData: game || null });
     });
 
     socket.on('addPlayer', (newPlayerName) => {
@@ -223,7 +225,11 @@ io.on('connection', (socket) => {
         const roomCode = socket.roomId;
         if (!roomCode || !games[roomCode]) return;
         const game = games[roomCode];
-        if (!isCurrentPlayer(socket, game) || !validAnswer(userAnswer, game)) return;
+        if (!isCurrentPlayer(socket, game)) return;
+        if (!validAnswer(userAnswer, game)) {
+            socket.emit('answerRejected', { message: 'Respuesta inválida. Revisa el formato e inténtalo de nuevo.', gameData: game });
+            return;
+        }
         const playerInTurnName = game.players[game.currentPlayerIndex].name;
         let isCorrect = false;
 
