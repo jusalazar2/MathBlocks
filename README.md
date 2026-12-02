@@ -28,7 +28,9 @@ La selección omite países con capitales repartidas, estatus discutido o cambio
 
 ### Un solo trazo
 
-Recorre todas las líneas de una figura en un movimiento continuo, con ratón o dedo. Puedes empezar por cualquier punto y volver a visitarlo, pero no repetir una línea: si la repites o sueltas antes de terminar, el intento falla. Tras tres intentos fallidos o al pulsar **No lo sé**, se muestra un recorrido válido antes de pasar al siguiente turno. Las figuras aparecen automáticamente, combinando diseños reconocibles y variaciones generadas; el anfitrión elige entre tres dificultades. Los aciertos y fallos cuentan en las estadísticas y el podio.
+Recorre todas las líneas de una figura en un movimiento continuo, con ratón o dedo. Puedes empezar por cualquier punto y volver a visitarlo, pero no repetir una línea: si la repites o sueltas antes de terminar, el intento falla. Si el navegador interrumpe el gesto, la cancelación no cuenta como intento. Tras tres intentos fallidos o al pulsar **No lo sé**, se muestra un recorrido válido antes de pasar al siguiente turno. Las figuras aparecen automáticamente, con 127 diseños predefinidos y algunas variaciones generadas; el anfitrión elige entre tres dificultades. Los aciertos y fallos cuentan en las estadísticas y el podio.
+
+En pantallas táctiles, desliza fuera del tablero para desplazar la página. Al jugar, la zona de detección de cada punto se amplía cuando el espacio de la figura lo permite.
 
 ![Juego Un solo trazo con una figura de líneas y puntos](docs/screenshots/un-solo-trazo.png)
 
