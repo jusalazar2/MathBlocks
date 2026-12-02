@@ -1,65 +1,98 @@
-# 🔢 MathBlocks & Flags - Interactive Learning Platform
+# 🔢 MathBlocks
 
-![MathBlocks Preview](https://github.com/jusalazar2/MathBlocks/blob/main/public/preview.png)
+**Aprende matemáticas y geografía jugando en equipo.** MathBlocks es una plataforma educativa multijugador en tiempo real, pensada para familias y aulas. Crea una sala, comparte el código y participa desde distintos dispositivos.
 
-## 📖 Descripción del Proyecto
-**MathBlocks** ha evolucionado a una plataforma educativa multijugador en tiempo real. Diseñada originalmente para enseñar operaciones matemáticas básicas con la estética de "Numberblocks", ahora incluye soporte para geografía mundial (Banderas) y una arquitectura Cliente-Servidor completa.
+![Pantalla de bienvenida de MathBlocks](docs/screenshots/bienvenida.png)
 
-Este proyecto gamifica el aprendizaje mediante retroalimentación visual, físicas de celebración y un entorno de juego sincronizado entre múltiples dispositivos en red local (estilo Kahoot!).
+## 🎮 Juegos y actividades
 
-## ✨ Características Principales
-* **🎮 Multijugador en Tiempo Real (Salas):** * Creación de salas privadas con código PIN de 8 dígitos.
-  * Soporte para múltiples dispositivos sincronizados simultáneamente vía WebSockets.
-  * Sistema inteligente de salto de turnos (ignora temporalmente a los jugadores desconectados).
-  * Prevención de *Ghost Rooms* (cierre automático de la sala si el Host se desconecta).
-* **🧮 Motor Matemático Procedimental:** * Generación de Sumas, Restas, Multiplicaciones y Divisiones con límites configurables.
-* **🌍 Modo Geografía (Banderas):**
-  * Más de 100 banderas del mundo extraídas dinámicamente utilizando la API de FlagCDN.
-  * Validador de texto inteligente (normaliza entradas ignorando mayúsculas, minúsculas y tildes).
-* **🧠 Diseño Pedagógico:**
-  * Botón "No lo sé 🤔" que revela la respuesta amigablemente sin penalizar las estadísticas del jugador, fomentando la memorización sin frustración.
-  * Panel lateral en vivo con el estado de conexión de cada jugador y su turno.
-  * Estadísticas detalladas por categoría para cada jugador (Matemáticas y Geografía).
-* **🎉 Feedback Visual y Físicas:**
-  * Renderizado dinámico de personajes (Numberblocks).
-  * Animaciones *Pop-in* y físicas de simulación de explosión de confeti en pantalla completa para celebrar aciertos.
+### Matemáticas
 
-## 🛠️ Tecnologías Utilizadas
-* **Backend:** Node.js, Express.
-* **Realtime Engine:** Socket.io (Manejo de Eventos y Rooms).
-* **Frontend:** HTML5, CSS3, Vanilla JavaScript (ES6+).
-* **Librerías Externas:** `canvas-confetti` (Físicas), `FlagCDN` (CDN de imágenes de banderas).
+Practica **sumas, restas, multiplicaciones y divisiones** con ejercicios generados en cada turno y personajes inspirados en Numberblocks. El anfitrión puede ajustar los límites de suma y resta y elegir las tablas de multiplicar y dividir.
 
-## 🚀 Instalación y Uso Local
+![Partida de matemáticas, con panel de jugadores y respuesta por voz](docs/screenshots/matematicas.png)
 
-Para correr este proyecto en tu red local y jugar con otros dispositivos:
+### Banderas
 
-1. Clona este repositorio:
-   ```bash
-   git clone https://github.com/jusalazar2/MathBlocks.git
-   ```
-2. Instala las dependencias del servidor:
-   ```bash
-   npm install
-   ```
-3. Inicia el servidor de desarrollo:
-   ```bash
-   npm run dev
-   ```
-4. Abre `http://localhost:3000` en el equipo Host para crear la sala.
-5. Los demás jugadores deben ingresar la IP del Host en su navegador (ej. `http://192.168.1.15:3000`) y usar el PIN de la sala para unirse.
+Identifica el país al que pertenece cada bandera. El anfitrión puede elegir los continentes; las respuestas escritas se comparan sin distinguir mayúsculas ni tildes. También se muestra un mapa de referencia y, al resolver, se puede escuchar el nombre del país.
 
-## 📁 Estructura del Proyecto
-```text
-/MathBlocks
-├── server.js              # Servidor Node.js y lógica central de WebSockets
-├── package.json           # Dependencias y scripts
-├── public/                # Archivos estáticos del Frontend
-│   ├── index.html         # Interfaz de usuario, modales y layout
-│   ├── style.css          # Estilos y animaciones
-│   ├── app.js             # Lógica del cliente y conexión Socket.io
-│   └── assets/            # Imágenes locales (Numberblocks)
+![Juego para reconocer banderas](docs/screenshots/banderas.png)
+
+### Mapamundi interactivo
+
+Explora países en un **mapa interactivo** con marcadores de banderas o cambia al **tablón de banderas**. Al seleccionar un país se reproduce su nombre con la voz del navegador; el anfitrión puede seleccionar español o inglés para la voz.
+
+![Mapamundi interactivo con banderas](docs/screenshots/mapamundi.png)
+
+### Pirámide Mística
+
+Un juego por turnos con dados y círculos numerados. Cada jugador intenta apagar todos sus círculos; las tiradas y las reglas especiales pueden activar premios, castigos y acciones sobre otros jugadores. Las reglas están disponibles dentro del juego.
+
+![Tablero de Pirámide Mística](docs/screenshots/piramide.png)
+
+## ✨ Funciones de la plataforma
+
+- **Salas en tiempo real:** el anfitrión crea una partida y comparte un código alfanumérico de ocho caracteres. Los participantes pueden elegir un jugador disponible o entrar como espectadores.
+- **Turnos y controles del anfitrión:** panel con jugadores conectados, turno actual, configuración de dificultad y opción para agregar jugadores o finalizar la partida.
+- **Respuesta escrita o por voz:** en matemáticas y banderas se puede activar el micrófono, revisar la transcripción y pulsar **Verificar**. La escritura sigue disponible como alternativa.
+- **Aprender sin frustración:** el botón **No lo sé** muestra la respuesta sin contabilizar un error. La aplicación ofrece retroalimentación visual y voz, además de estadísticas y podio.
+- **Interfaz adaptable:** pantalla de bienvenida, navegación por actividades y panel de jugadores para escritorio y dispositivos móviles.
+
+> **Voz y privacidad:** el reconocimiento depende del navegador y del permiso de micrófono; el audio puede enviarse al servicio de reconocimiento del navegador. Desde otro dispositivo suele requerir HTTPS confiable; `localhost` funciona como contexto seguro. La voz puede no estar disponible en todos los navegadores.
+
+## 🚀 Instalación y uso
+
+Necesitas Node.js y npm. Para ejecutar también las pruebas, se recomienda **Node.js 22 o posterior**, por el `WebSocket` integrado que utiliza la prueba de Socket.IO.
+
+```bash
+git clone https://github.com/jusalazar2/MathBlocks.git
+cd MathBlocks
+npm install
+npm start
 ```
 
+1. Abre **http://localhost:3000** en el dispositivo anfitrión y selecciona **Crear una partida**.
+2. Añade los nombres de los jugadores y comparte el código de la sala.
+3. Los demás dispositivos de la misma red pueden abrir `http://IP-DEL-ANFITRION:3000` y unirse con el código. Para usar el micrófono desde esos dispositivos, utiliza una dirección HTTPS confiable.
+4. Elige una identidad o entra como espectador. El jugador en turno puede seleccionar la actividad y responder.
+
+Para desarrollo y pruebas:
+
+```bash
+npm run dev  # servidor con reinicio automático
+npm test     # pruebas de juegos, voz y flujo Socket.IO
+```
+
+Puedes cambiar el puerto mediante la variable de entorno `PORT`.
+
+## 🛠️ Tecnologías y estructura
+
+- **Servidor:** Node.js, Express y Socket.IO.
+- **Cliente:** HTML, CSS y JavaScript sin framework; Web Speech API para voz cuando el navegador la soporta.
+- **Recursos externos:** FlagCDN para imágenes de banderas, jsVectorMap para mapas y canvas-confetti para celebraciones. Algunas funciones necesitan conexión a Internet.
+
+```text
+MathBlocks/
+├── server.js                 # Salas, turnos y eventos Socket.IO
+├── server/games/             # Reglas y generación de actividades
+├── public/
+│   ├── index.html            # Interfaz y modales
+│   ├── app.js                # Cliente y carga de juegos
+│   ├── voice.js              # Reconocimiento y respuesta por voz
+│   ├── style.css             # Estilos base
+│   ├── modern.css            # Capa visual actual
+│   ├── games/                # Interfaces de matemáticas, banderas, mapa y pirámide
+│   └── assets/               # Personajes e imágenes
+├── docs/screenshots/         # Capturas actuales del README
+├── test/                     # Pruebas automatizadas
+└── AGENTES.md                # Arquitectura, cambios y guía de continuidad
+```
+
+## 🔒 Uso y limitaciones
+
+La aplicación está pensada para una **red de confianza**, no para exposición pública sin medidas adicionales: el código de sala no es una autenticación robusta y el estado compartido contiene respuestas. Las partidas viven en memoria: se pierden al reiniciar el servidor y terminan si se desconecta el anfitrión.
+
+Para detalles de mantenimiento y advertencias técnicas, consulta [AGENTES.md](AGENTES.md). Para instalación ampliada, consulta [INSTALL.md](INSTALL.md).
+
 ---
-*Desarrollado por [Juan Salazar](https://github.com/jusalazar2) - ¡Haciendo que el aprendizaje sea divertido!*
+Desarrollado por [Juan Salazar](https://github.com/jusalazar2). ¡Haciendo que el aprendizaje sea divertido!

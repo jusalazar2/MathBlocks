@@ -1,4 +1,9 @@
-const socket = io(); 
+const socket = io();
+
+// Los nombres proceden de otros dispositivos: nunca insertarlos como HTML sin escapar.
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
 
 // Elementos DOM Básicos
 const appWrapper = document.getElementById('app-wrapper');
@@ -23,6 +28,10 @@ const feedbackMessage = document.getElementById('feedback-message');
 const currentPlayerDisplay = document.getElementById('current-player');
 const idkBtn = document.getElementById('idk-btn');
 const questionTitle = document.getElementById('question-title');
+const voiceController = window.MathBlocksVoice.createVoiceController({
+    button: document.getElementById('voice-answer-btn'), input: answerInput,
+    status: document.getElementById('voice-status'), window
+});
 
 // Variables Locales
 let myIdentity = null; 
@@ -37,7 +46,8 @@ let currentGameModuleObj = null; // Sabrá si usar 'MathGame' o 'FlagsGame'
 const mobileMenuBtn = document.getElementById('mobile-menu-btn');
 if (mobileMenuBtn) {
     mobileMenuBtn.addEventListener('click', () => {
-        sidebar.classList.toggle('mobile-active');
+        const isOpen = sidebar.classList.toggle('mobile-active');
+        mobileMenuBtn.setAttribute('aria-expanded', String(isOpen));
     });
 }
 
@@ -119,6 +129,7 @@ socket.on('roomFound', (data) => {
                 identityModal.classList.remove('active');
                 
                 sidebar.style.display = '';
+                document.body.classList.add('in-room');
                 gameControlsArea.style.display = 'flex';
                 identityDisplay.style.display = 'block';
                 document.getElementById('btn-leave-room').style.display = 'inline-block';
@@ -145,6 +156,7 @@ socket.on('roomFound', (data) => {
         identityModal.classList.remove('active');
         
         sidebar.style.display = '';
+        document.body.classList.add('in-room');
         gameControlsArea.style.display = 'flex';
         identityDisplay.style.display = 'block';
         document.getElementById('btn-leave-room').style.display = 'inline-block';
@@ -183,7 +195,7 @@ function renderSidebar(gameData) {
         if (index === gameData.currentPlayerIndex) turnIndicator = ' 👉 Turno';
         
         li.innerHTML = `
-            <div><span class="status-dot ${statusClass}"></span> <strong>${p.name}</strong> ${statusText}</div>
+            <div><span class="status-dot ${statusClass}"></span> <strong>${escapeHtml(p.name)}</strong> ${statusText}</div>
             <div style="font-size: 12px; color: #F1C40F; font-weight: bold;">${turnIndicator}</div>
         `;
         playerListEl.appendChild(li);
@@ -263,6 +275,8 @@ async function loadGameModule(operation) {
 
 // --- ACTUALIZACIÓN VISUAL DEL JUEGO (ORQUESTADOR) ---
 async function updateGameUI(gameData) {
+    // No permitir que una transcripción tardía responda otra pregunta o turno.
+    voiceController.cancel();
     localPlayers = gameData.players;
     renderSidebar(gameData);
     
@@ -290,7 +304,7 @@ async function updateGameUI(gameData) {
     } else {
         // 🎮 MODO JUEGO: Encendemos los inputs y el turno
         if(interactionCard) interactionCard.style.display = 'block';
-        if(turnIndicator) turnIndicator.style.display = 'block'; // o 'inline-block' si así lo tenías
+        if (turnIndicator) turnIndicator.style.display = 'flex';
         
         // Textos normales
         if (gameData.currentOperation === 'banderas') {
@@ -312,7 +326,7 @@ async function updateGameUI(gameData) {
         const playerInTurn = gameData.players[gameData.currentPlayerIndex];
         currentPlayerDisplay.textContent = playerInTurn ? `Turno de: ${playerInTurn.name}` : 'Esperando...';
         
-        if (playerInTurn && myIdentity === playerInTurn.name) {
+        if (playerInTurn && myIdentity === playerInTurn.name && socket.connected) {
             answerInput.disabled = false; verifyBtn.disabled = false; idkBtn.disabled = false;
             answerInput.placeholder = "¡Tu turno!"; answerInput.focus();
         } else {
@@ -321,6 +335,8 @@ async function updateGameUI(gameData) {
             answerInput.value = "";
         }
     }
+
+    voiceController.sync();
 
     // ⚙️ MOSTRAR CONFIGURACIÓN DINÁMICA SOLO AL HOST
     if (isHost) {
@@ -353,6 +369,11 @@ async function updateGameUI(gameData) {
 }
 
 // Eventos desde el Servidor
+socket.on('disconnect', () => {
+    voiceController.cancel();
+    answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
+    voiceController.sync();
+});
 socket.on('syncState', async (data) => await updateGameUI(data.gameData));
 socket.on('newProblem', async (gameData) => {
     answerInput.value = ''; feedbackMessage.textContent = "";
@@ -363,13 +384,12 @@ socket.on('answerResult', (data) => {
     appWrapper.classList.remove('party-animation', 'shake-animation');
     void appWrapper.offsetWidth; 
 
-    // 🌟 NUEVO: Si estamos en Banderas y la respuesta es correcta o se rindió (skipped), ¡Hablamos!
-    if (data.operation === 'banderas' && (data.isCorrect === true || data.isCorrect === 'skipped')) {
-        hablarPais(data.correctAnswer);
-    }
+    // Una sola locución por resultado; se aplica también a respuestas escritas.
+    window.MathBlocksVoice.speakFeedback(data, window);
 
     if (data.isCorrect === true) {
-        feedbackMessage.textContent = "¡Excelente! 🎉";
+        feedbackMessage.textContent = data.operation !== 'piramide' && data.correctAnswer != null
+            ? `¡Correcto! La respuesta es ${data.correctAnswer}. 🎉` : "¡Excelente! 🎉";
         feedbackMessage.className = "feedback success";
         feedbackMessage.style.color = ""; 
         appWrapper.classList.add('party-animation');
@@ -394,7 +414,8 @@ socket.on('answerResult', (data) => {
         }
 
     } else {
-        feedbackMessage.textContent = "¡Ups! Inténtalo de nuevo. 🤔";
+        feedbackMessage.textContent = data.operation !== 'piramide' && data.correctAnswer != null
+            ? `La respuesta correcta era ${data.correctAnswer}. Sigue intentando. 🤔` : "¡Ups! Inténtalo de nuevo. 🤔";
         feedbackMessage.className = "feedback error";
         feedbackMessage.style.color = ""; 
         appWrapper.classList.add('shake-animation');
@@ -405,7 +426,8 @@ socket.on('answerResult', (data) => {
         idkBtn.disabled = false;
         
         answerInput.value = ""; 
-        answerInput.focus(); 
+        answerInput.focus();
+        voiceController.sync();
     }
 });
 
@@ -414,6 +436,7 @@ idkBtn.addEventListener('click', () => {
     if (!idkBtn.disabled) {
         // 🛡️ BLOQUEO INMEDIATO
         answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
+        voiceController.sync();
         socket.emit('idkAnswer');
     }
 });
@@ -426,6 +449,7 @@ function sendAnswer() {
     if (userAnswer !== "") {
         // 🛡️ BLOQUEO INMEDIATO
         answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
+        voiceController.sync();
         socket.emit('checkAnswer', userAnswer);
     }
 }
@@ -450,7 +474,7 @@ document.getElementById('btn-open-stats').addEventListener('click', () => {
 
         container.innerHTML += `
             <div class="player-stat-card" style="background: #f0f8ff; padding: 15px; margin-bottom: 15px; border-radius: 10px; text-align: left; border-left: 5px solid #2980B9;">
-                <h3 style="color: #2980B9; margin-bottom: 10px; font-size: 18px;">🧑‍🚀 ${p.name}</h3>
+                <h3 style="color: #2980B9; margin-bottom: 10px; font-size: 18px;">🧑‍🚀 ${escapeHtml(p.name)}</h3>
                 
                 <div style="display: flex; justify-content: space-between; border-bottom: 1px solid #ddd; padding: 5px 0;">
                     <span style="color: #333; font-weight: 500;">Sumas:</span> 
@@ -587,7 +611,7 @@ socket.on('gameEnded', (data) => {
         return `
             <div style="flex: 1; min-width: 70px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;">
                 <div style="font-size: 13px; font-weight: bold; color: #2C3E50; margin-bottom: 2px; text-align: center; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                    ${badge} ${player.name}
+                    ${badge} ${escapeHtml(player.name)}
                 </div>
                 <div style="font-size: 11px; color: #27AE60; font-weight: bold; margin-bottom: 5px;">${displayScore}</div>
                 <img src="assets/numberblock_${place}.png" alt="NB ${place}" style="height: 45px; object-fit: contain; margin-bottom: -12px; z-index: 2; filter: drop-shadow(0px 3px 3px rgba(0,0,0,0.4));">
@@ -731,6 +755,7 @@ if (btnTogglePlayer) {
             verifyBtn.disabled = true; 
             idkBtn.disabled = true;
             answerInput.placeholder = "Modo Espectador...";
+            voiceController.sync();
         }
     });
 }

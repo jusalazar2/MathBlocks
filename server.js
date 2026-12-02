@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const { randomBytes } = require('crypto');
 
 const mathGame = require('./server/games/matematicas');
 const flagsGame = require('./server/games/banderas');
@@ -12,27 +13,81 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 app.use(express.static('public'));
-const games = {};
+const games = Object.create(null);
+const operations = new Set(['suma', 'resta', 'multiplicacion', 'division', 'banderas', 'mapamundi', 'piramide']);
+const continents = new Set(['Am\u00e9rica', 'Europa', 'Asia', '\u00c1frica', 'Ocean\u00eda']);
+const MAX_PLAYERS = 20;
 
-function generateRoomCode() { return Math.random().toString(36).substring(2, 10).toUpperCase(); }
+function generateRoomCode() {
+    let code;
+    do { code = randomBytes(4).toString('hex').toUpperCase(); } while (games[code]);
+    return code;
+}
+
+// Names are also used as HTML and as CIRCLE_<name>_<id> protocol fields.
+function validName(name) {
+    return typeof name === 'string' && name.length > 0 && name.length <= 40 &&
+        name === name.trim() && /^[\p{L}\p{M}\p{N} .-]+$/u.test(name) &&
+        !['espectador', 'prototype', ...Object.getOwnPropertyNames(Object.prototype).map(key => key.toLowerCase())].includes(name.toLowerCase());
+}
+function nameKey(name) { return name.normalize('NFC').toLocaleLowerCase('es'); }
+function validLimit(value) { return Number.isSafeInteger(value) && value >= 0 && value <= 10000; }
+function validList(list, allowed) {
+    return Array.isArray(list) && list.length > 0 && list.length <= allowed.size &&
+        list.every(item => allowed.has(item)) && new Set(list).size === list.length;
+}
+function isCurrentPlayer(socket, game) {
+    const player = game && game.players[game.currentPlayerIndex];
+    return !!player && player.connected && player.socketId === socket.id && !game.transitionPending;
+}
+function validPyramidAction(action, game) {
+    if (typeof action !== 'string' || action.length > 60 || !game.pyramidState) return false;
+    const state = game.pyramidState;
+    if (action === 'ROLL') return state.mode === 'NORMAL' && state.diceValue === 0 && !state.modalMsg;
+    if (action === 'ROLL_6') return state.mode === 'RULE_6_ROLL' && !state.modalMsg;
+    if (action === 'CLEAR_MODAL') return !!state.modalMsg;
+    if (action === 'SKIP') return state.mode !== 'NORMAL' || state.diceValue > 0;
+    if (state.modalMsg || state.mode === 'RULE_6_ROLL') return false;
+    const match = /^CIRCLE_([^_]+)_(0|[1-9]\d?)$/.exec(action);
+    if (!match || !game.players.some(p => p.name === match[1])) return false;
+    const target = Object.prototype.hasOwnProperty.call(state.players, match[1]) && state.players[match[1]];
+    const circle = target && target.circles[Number(match[2])];
+    return !!circle && circle.id === Number(match[2]) &&
+        (state.mode !== 'NORMAL' || state.diceValue > 0);
+}
+function validAnswer(answer, game) {
+    if (game.currentOperation === 'piramide') return validPyramidAction(answer, game);
+    if (game.currentOperation === 'banderas') return typeof answer === 'string' && answer.length > 0 && answer.length <= 100;
+    if (game.currentOperation === 'mapamundi') return false;
+    return (typeof answer === 'string' && /^-?\d{1,10}$/.test(answer)) ||
+        (typeof answer === 'number' && Number.isSafeInteger(answer));
+}
+function scheduleNextTurn(roomCode, game) {
+    game.transitionPending = true;
+    setTimeout(() => {
+        if (games[roomCode] !== game || !game.transitionPending) return;
+        game.transitionPending = false;
+        advanceTurn(roomCode);
+        updateProblem(roomCode, game.currentOperation);
+        io.to(roomCode).emit('newProblem', game);
+    }, 1500);
+}
+
 
 function advanceTurn(roomCode) {
     const game = games[roomCode];
     if (!game || game.players.length === 0) return;
     
-    if (game.currentOperation === 'piramide' && game.pyramidState) {
-        const currentPlayerName = game.players[game.currentPlayerIndex].name;
-        if (game.pyramidState.players[currentPlayerName] && game.pyramidState.players[currentPlayerName].missedTurns > 0) {
-            game.pyramidState.players[currentPlayerName].missedTurns--;
-            game.currentPlayerIndex = (game.currentPlayerIndex + 1) % game.players.length;
-        }
-    }
-
-    let attempts = 0;
-    do {
+    // Visit each connected candidate in turn; consume a pyramid penalty on the
+    // player whose turn would be skipped, never on the player who just played.
+    for (let attempts = 0; attempts < game.players.length * 2; attempts++) {
         game.currentPlayerIndex = (game.currentPlayerIndex + 1) % game.players.length;
-        attempts++;
-    } while (!game.players[game.currentPlayerIndex].connected && attempts < game.players.length);
+        const player = game.players[game.currentPlayerIndex];
+        if (!player.connected) continue;
+        const state = game.currentOperation === 'piramide' && game.pyramidState && game.pyramidState.players[player.name];
+        if (state && state.missedTurns > 0) { state.missedTurns--; continue; }
+        return;
+    }
 }
 
 function ensureActiveTurn(roomCode) {
@@ -71,6 +126,14 @@ function updateProblem(roomCode, operation) {
 
 io.on('connection', (socket) => {
     socket.on('createGame', (data) => {
+        if (socket.roomId || !data || typeof data !== 'object' || !Array.isArray(data.players) ||
+            data.players.length < 1 || data.players.length > MAX_PLAYERS ||
+            !data.players.every(p => p && validName(p.name)) ||
+            new Set(data.players.map(p => nameKey(p.name))).size !== data.players.length ||
+            !validLimit(data.maxSuma) || !validLimit(data.maxResta)) {
+            socket.emit('errorMsg', 'Datos de partida invalidos: revisa nombres unicos y limites.');
+            return;
+        }
         const roomCode = generateRoomCode();
         games[roomCode] = {
             hostSocketId: socket.id,
@@ -90,6 +153,10 @@ io.on('connection', (socket) => {
     });
 
     socket.on('joinGame', (roomCode) => {
+        if (socket.roomId || typeof roomCode !== 'string' || !/^[a-zA-Z0-9]{8}$/.test(roomCode)) {
+            socket.emit('errorMsg', 'Codigo de sala invalido.');
+            return;
+        }
         roomCode = roomCode.toUpperCase();
         if (games[roomCode]) {
             socket.join(roomCode); socket.roomId = roomCode;
@@ -102,13 +169,13 @@ io.on('connection', (socket) => {
     socket.on('claimIdentity', (playerName) => {
         const roomCode = socket.roomId;
         const game = games[roomCode];
-        if (game) {
+        if (game && typeof playerName === 'string' && !game.players.some(p => p.socketId === socket.id)) {
             const player = game.players.find(p => p.name === playerName);
             if (player && !player.connected) {
                 player.connected = true; player.socketId = socket.id;
                 
                 const activePlayers = game.players.filter(p => p.connected);
-                if (activePlayers.length === 1) {
+                if (activePlayers.length === 1 && !game.transitionPending) {
                     game.currentPlayerIndex = game.players.indexOf(player);
                     if (game.currentOperation === 'piramide') {
                         updateProblem(roomCode, 'piramide');
@@ -123,12 +190,22 @@ io.on('connection', (socket) => {
         const roomCode = socket.roomId;
         const game = games[roomCode];
         if (game && game.hostSocketId === socket.id) {
+            if (game.transitionPending || (game.currentOperation === 'piramide' && game.pyramidState.mode !== 'NORMAL') || !validName(newPlayerName) || game.players.length >= MAX_PLAYERS ||
+                game.players.some(p => nameKey(p.name) === nameKey(newPlayerName))) {
+                socket.emit('errorMsg', 'Nombre invalido, repetido o partida en transicion.');
+                return;
+            }
             game.players.push({
                 name: newPlayerName, connected: false, socketId: null,
                 stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
             });
-            if (game.currentOperation === 'piramide') {
-                updateProblem(roomCode, 'piramide');
+            if (game.pyramidState) {
+                game.pyramidState.players[newPlayerName] = {
+                    missedTurns: 0,
+                    score: 0,
+                    circles: Array.from({ length: 15 }, (_, id) => ({ id, val: Math.floor(Math.random() * 6) + 1, active: true }))
+                };
+                game.pyramidState.players[newPlayerName].score = game.pyramidState.players[newPlayerName].circles.reduce((sum, circle) => sum + circle.val, 0);
             }
             io.to(roomCode).emit('syncState', { roomCode, gameData: game });
         }
@@ -136,19 +213,17 @@ io.on('connection', (socket) => {
 
     socket.on('changeOperation', (operation) => {
         const roomCode = socket.roomId;
-        if (roomCode && games[roomCode]) {
-            if (!games[roomCode].players[games[roomCode].currentPlayerIndex].connected) {
-                advanceTurn(roomCode);
-            }
-            updateProblem(roomCode, operation); 
-            io.to(roomCode).emit('newProblem', games[roomCode]);
-        }
+        const game = games[roomCode];
+        if (!isCurrentPlayer(socket, game) || !operations.has(operation)) return;
+        updateProblem(roomCode, operation);
+        io.to(roomCode).emit('newProblem', game);
     });
 
     socket.on('checkAnswer', (userAnswer) => {
         const roomCode = socket.roomId;
         if (!roomCode || !games[roomCode]) return;
         const game = games[roomCode];
+        if (!isCurrentPlayer(socket, game) || !validAnswer(userAnswer, game)) return;
         const playerInTurnName = game.players[game.currentPlayerIndex].name;
         let isCorrect = false;
 
@@ -159,7 +234,7 @@ io.on('connection', (socket) => {
             
             // 🌟 NUEVO: Manejo del Game Over de la Pirámide
             if (typeof isCorrect === 'string' && isCorrect.startsWith('GAME_OVER_')) {
-                const winnerName = isCorrect.split('_')[2];
+                const winnerName = isCorrect.slice('GAME_OVER_'.length);
                 
                 // Preparar las estadísticas para que el podio funcione
                 // El ganador tendrá los puntos máximos (o 0 puntaje restante), los demás se ordenan por su score actual
@@ -193,19 +268,13 @@ io.on('connection', (socket) => {
             }
             io.to(roomCode).emit('answerResult', { isCorrect: true, correctAnswer: game.currentProblem.answer, operation: game.currentOperation, players: game.players });
             
-            setTimeout(() => {
-                if(games[roomCode]) { 
-                    advanceTurn(roomCode);
-                    updateProblem(roomCode, game.currentOperation);
-                    io.to(roomCode).emit('newProblem', game);
-                }
-            }, 1500);
+            scheduleNextTurn(roomCode, game);
 
         } else if (!isCorrect && game.players.length > 0) {
             if (game.currentOperation !== 'mapamundi' && game.currentOperation !== 'piramide') {
                 game.players[game.currentPlayerIndex].stats[game.currentOperation].mal++;
             }
-            io.to(roomCode).emit('answerResult', { isCorrect: false, players: game.players });
+            io.to(roomCode).emit('answerResult', { isCorrect: false, correctAnswer: game.currentProblem.answer, operation: game.currentOperation, players: game.players });
         }
     });
 
@@ -213,15 +282,13 @@ io.on('connection', (socket) => {
         const roomCode = socket.roomId;
         if (!roomCode || !games[roomCode]) return;
         const game = games[roomCode];
+        if (!isCurrentPlayer(socket, game) || game.currentOperation === 'mapamundi') return;
         io.to(roomCode).emit('answerResult', { isCorrect: 'skipped', correctAnswer: game.currentProblem.answer, operation: game.currentOperation, players: game.players });
-        setTimeout(() => {
-            if(games[roomCode]) { 
-                advanceTurn(roomCode); updateProblem(roomCode, game.currentOperation); io.to(roomCode).emit('newProblem', game);
-            }
-        }, 1500); 
+        scheduleNextTurn(roomCode, game);
     });
 
     socket.on('endGame', (roomCode) => {
+        if (typeof roomCode !== 'string' || roomCode !== socket.roomId) return;
         const game = games[roomCode];
         if (game && game.hostSocketId === socket.id) {
             io.to(roomCode).emit('gameEnded', { players: game.players });
@@ -240,7 +307,7 @@ io.on('connection', (socket) => {
             const player = game.players.find(p => p.socketId === socket.id);
             if (player) {
                 player.connected = false; player.socketId = null;
-                if (game.players[game.currentPlayerIndex] === player) {
+                if (game.players[game.currentPlayerIndex] === player && !game.transitionPending) {
                     advanceTurn(roomCode); updateProblem(roomCode, game.currentOperation); io.to(roomCode).emit('newProblem', game);
                 }
                 io.to(roomCode).emit('syncState', { roomCode, gameData: game });
@@ -252,6 +319,13 @@ io.on('connection', (socket) => {
         const roomCode = socket.roomId;
         if (roomCode && games[roomCode] && games[roomCode].hostSocketId === socket.id) {
             const game = games[roomCode];
+            if (!data || typeof data !== 'object' || game.transitionPending) return;
+            const tables = new Set([1,2,3,4,5,6,7,8,9,10]);
+            const valid = ((data.operation === 'suma' || data.operation === 'resta') && validLimit(data.limit)) ||
+                ((data.operation === 'multiplicacion' || data.operation === 'division') && validList(data.tables, tables)) ||
+                (data.operation === 'banderas' && validList(data.continents, continents)) ||
+                (data.operation === 'mapamundi' && ['mapa', 'tablon'].includes(data.mapMode) && ['es-ES', 'en-US'].includes(data.mapLang));
+            if (!valid) { socket.emit('errorMsg', 'Configuracion invalida.'); return; }
             if (data.operation === 'suma') game.maxSuma = data.limit;
             if (data.operation === 'resta') game.maxResta = data.limit;                
             if (data.operation === 'multiplicacion') game.tablesMultiplicacion = data.tables;
@@ -274,7 +348,7 @@ io.on('connection', (socket) => {
             const player = game.players.find(p => p.socketId === socket.id);
             if (player) {
                 player.connected = false; player.socketId = null;
-                if (game.players[game.currentPlayerIndex] === player) {
+                if (game.players[game.currentPlayerIndex] === player && !game.transitionPending) {
                     advanceTurn(roomCode); updateProblem(roomCode, game.currentOperation); io.to(roomCode).emit('newProblem', game);
                 } else {
                     io.to(roomCode).emit('syncState', { roomCode, gameData: game });
