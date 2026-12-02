@@ -243,7 +243,7 @@ document.getElementById('btn-add-player').addEventListener('click', () => {
 
 
 // --- 🚀 EL MOTOR MODULAR: FUNCIÓN PARA CARGAR HTML, JS Y CSS DINÁMICO ---
-async function loadGameModule(operation) {
+async function loadGameModule(operation, revision) {
     let folder = 'matematicas';
     let jsFile = 'math.js';
     let moduleObjName = 'MathGame';
@@ -275,9 +275,11 @@ async function loadGameModule(operation) {
             const response = await fetch(`/games/${folder}/index.html`);
             const htmlText = await response.text();
             gameCache[folder] = htmlText;
+            if (revision !== uiRevision || !socket.connected) return moduleObjName;
             mountPoint.innerHTML = htmlText;
         } catch (error) { console.error("Error cargando HTML del juego:", error); }
     }
+    if (revision !== uiRevision || !socket.connected) return moduleObjName;
     mountPoint.setAttribute('data-current', folder);
 
     // 3. Inyectar el JS dinámicamente si no existe aún
@@ -290,6 +292,8 @@ async function loadGameModule(operation) {
         // Esperamos a que el navegador termine de leer el archivo JS
         await new Promise(resolve => script.onload = resolve);
     }
+
+    if (revision !== uiRevision || !socket.connected) return moduleObjName;
 
     // 4. 🎨 INYECTAR EL CSS DINÁMICAMENTE SI NO EXISTE AÚN
     if (!document.getElementById(`css-${folder}`)) {
@@ -318,7 +322,7 @@ async function updateGameUI(gameData) {
     });
 
     // 🚀 ORQUESTACIÓN: Cargamos el juego y descubrimos cómo se llama su módulo JS
-    const moduleName = await loadGameModule(gameData.currentOperation);
+    const moduleName = await loadGameModule(gameData.currentOperation, revision);
     if (revision !== uiRevision || !socket.connected) return;
     currentGameModuleObj = moduleName;
 
