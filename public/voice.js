@@ -42,6 +42,13 @@
 
     function feedbackMessage(result) {
         if (!result || result.operation === 'piramide' || result.operation === 'mapamundi') return '';
+        if (result.operation === 'trazo') {
+            if (result.isCorrect === true) return '¡Correcto! Completaste la figura de un solo trazo.';
+            if (result.isCorrect === false) return 'El recorrido no fue aceptado. Inténtalo de nuevo.';
+            if (result.isCorrect === 'skipped') return 'Observa la solución. Después pasaremos al siguiente turno.';
+            if (result.isCorrect === 'failed') return 'Se acabaron los tres intentos. Observa la solución antes del siguiente turno.';
+            return '';
+        }
         const answer = result.correctAnswer;
         if ((typeof answer !== 'string' && typeof answer !== 'number') || String(answer).trim() === '') return '';
         if (result.isCorrect === true && result.operation === 'capitales' && result.countryName) return `¡Correcto! La capital de ${result.countryName} es ${answer}.`;

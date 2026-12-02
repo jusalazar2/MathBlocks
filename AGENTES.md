@@ -21,6 +21,10 @@ En la rama `juego-capitales` se añadió un juego de cuatro opciones con nombre,
 
 El conjunto omite casos ambiguos y no es exhaustivo: verificar periódicamente la base de capitales con fuentes confiables. El mapa y las banderas dependen de CDN. Se probaron generación, selección de continentes, estadísticas y turnos mediante Socket.IO; mantener también pruebas visuales para pantallas pequeñas y fallos de recursos.
 
+## Juego Un solo trazo
+
+`server/games/trazo.js` selecciona figuras predefinidas y variaciones generadas, y valida en el servidor que el recorrido use cada arista exactamente una vez. Las figuras deben ser conexas y admitir un recorrido euleriano. El cliente en `public/games/trazo/` captura el gesto continuo con ratón o dedo; repetir una línea o soltar antes de terminar falla el intento. Tras tres fallos, o al pulsar «No lo sé», el servidor revela una solución euleriana y permite verla antes de avanzar de turno. La dificultad se configura desde la sala. El protocolo de respuestas y fallos identifica el problema y el intento para evitar resultados atrasados o duplicados. Como en los demás juegos, la validación no demuestra físicamente el gesto y la aplicación solo es apropiada para redes de confianza.
+
 ## Arquitectura y operación
 
 - `server.js`: Express, Socket.IO, salas en memoria, validación, turnos y difusión del estado.
