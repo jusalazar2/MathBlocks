@@ -39,7 +39,8 @@
     opacity: 0.2;
 }
 .purple-glow { top: -20%; left: -10%; background-color: #9333ea; }
-.indigo-glow { bottom: -20%; right: -10%; background-color: #4f46e5; }
+/* Keep the decorative glow inside the scrollable area; negative bottom adds empty scroll. */
+.indigo-glow { bottom: 0; right: -10%; background-color: #4f46e5; }
 
 /* HEADER Y CONTROLES */
 .pyramid-header {
