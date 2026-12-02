@@ -1,0 +1,17 @@
+<section id="trazo-game" class="trazo-game" aria-labelledby="trazo-title">
+    <p class="trazo-eyebrow">Desafío de un solo trazo</p>
+    <h2 id="trazo-title">Una figura, un recorrido</h2>
+    <p id="trazo-instructions">Empieza en cualquier punto y, sin soltar, recorre cada segmento una sola vez. Puedes volver a pasar por un punto, pero no por un segmento.</p>
+    <div class="trazo-board-wrap">
+        <svg id="trazo-board" class="trazo-board" viewBox="-12 -12 124 124" role="img" aria-labelledby="trazo-title trazo-instructions" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+    <div id="trazo-solution" class="trazo-solution" hidden>
+        <p id="trazo-solution-description">Soluci?n: los n?meros indican el orden de visita de cada punto. Si un punto tiene varios n?meros, se visita de nuevo en esos pasos. La lista identifica cada punto por una letra y sus coordenadas en el tablero.</p>
+        <ol id="trazo-solution-key" class="trazo-solution-key" aria-label="Orden completo del recorrido"></ol>
+    </div>
+    <div class="trazo-footer">
+        <p id="trazo-progress" class="trazo-progress" aria-live="polite">0 de 0 segmentos</p>
+        <button id="trazo-reset" class="trazo-reset" type="button" disabled>Reiniciar trazo</button>
+    </div>
+    <p id="trazo-status" class="trazo-status" role="status" aria-live="polite">Esperando el turno del jugador.</p>
+</section>

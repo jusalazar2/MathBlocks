@@ -6,6 +6,7 @@ const { randomBytes } = require('crypto');
 const mathGame = require('./server/games/matematicas');
 const flagsGame = require('./server/games/banderas');
 const capitalsGame = require('./server/games/capitales');
+const trazoGame = require('./server/games/trazo');
 const mapamundiGame = require('./server/games/mapamundi'); 
 const piramideGame = require('./server/games/piramide');
 
@@ -15,7 +16,7 @@ const io = new Server(server);
 
 app.use(express.static('public'));
 const games = Object.create(null);
-const operations = new Set(['suma', 'resta', 'multiplicacion', 'division', 'banderas', 'capitales', 'mapamundi', 'piramide']);
+const operations = new Set(['suma', 'resta', 'multiplicacion', 'division', 'banderas', 'capitales', 'trazo', 'mapamundi', 'piramide']);
 const continents = new Set(['Am\u00e9rica', 'Europa', 'Asia', '\u00c1frica', 'Ocean\u00eda']);
 const MAX_PLAYERS = 20;
 
@@ -56,15 +57,23 @@ function validPyramidAction(action, game) {
     return !!circle && circle.id === Number(match[2]) &&
         (state.mode !== 'NORMAL' || state.diceValue > 0);
 }
+function validTrazoAttemptId(id) { return typeof id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(id); }
+function recordTrazoAttempt(game, id) {
+    if (!game.trazoAttempts) game.trazoAttempts = new Set();
+    if (game.trazoAttempts.has(id) || game.trazoAttempts.size >= 1000) return false;
+    game.trazoAttempts.add(id);
+    return true;
+}
 function validAnswer(answer, game) {
     if (game.currentOperation === 'piramide') return validPyramidAction(answer, game);
+    if (game.currentOperation === 'trazo') return !!answer && typeof answer === 'object' && answer.problemId === game.currentProblem.id && validTrazoAttemptId(answer.attemptId) && Array.isArray(answer.path) && answer.path.length <= 100 && answer.path.every(id => typeof id === 'string' && id.length <= 40);
     if (game.currentOperation === 'banderas') return typeof answer === 'string' && answer.length > 0 && answer.length <= 100;
     if (game.currentOperation === 'capitales') return typeof answer === 'string' && Array.isArray(game.currentProblem.options) && game.currentProblem.options.includes(answer);
     if (game.currentOperation === 'mapamundi') return false;
     return (typeof answer === 'string' && /^-?\d{1,10}$/.test(answer)) ||
         (typeof answer === 'number' && Number.isSafeInteger(answer));
 }
-function scheduleNextTurn(roomCode, game) {
+function scheduleNextTurn(roomCode, game, delay = 1500) {
     game.transitionPending = true;
     setTimeout(() => {
         if (games[roomCode] !== game || !game.transitionPending) return;
@@ -72,9 +81,29 @@ function scheduleNextTurn(roomCode, game) {
         advanceTurn(roomCode);
         updateProblem(roomCode, game.currentOperation);
         io.to(roomCode).emit('newProblem', game);
-    }, 1500);
+    }, delay);
 }
 
+
+// Give every player time to see the complete animated Eulerian solution.
+function revealTrazoSolution(roomCode, game, outcome) {
+    const solution = trazoGame.solutionFor(game.currentProblem);
+    const delay = Math.max(9000, Math.min(25000, (solution?.length || 1) * 450 + 4000));
+    const result = { isCorrect: outcome, operation: 'trazo', problemId: game.currentProblem.id,
+        solution, players: game.players, failures: game.trazoFailures, revealMs: delay };
+    game.trazoReveal = result;
+    game.transitionPending = true;
+    io.to(roomCode).emit('answerResult', result);
+    scheduleNextTurn(roomCode, game, delay);
+}
+
+function failTrazoAttempt(roomCode, game, reason) {
+    game.trazoFailures++;
+    game.players[game.currentPlayerIndex].stats.trazo.mal++;
+    const data = { reason, players: game.players, problemId: game.currentProblem.id, failures: game.trazoFailures, remaining: Math.max(0, 3 - game.trazoFailures) };
+    io.to(roomCode).emit('trazoAttemptFailed', data);
+    if (game.trazoFailures >= 3) revealTrazoSolution(roomCode, game, 'failed');
+}
 
 function advanceTurn(roomCode) {
     const game = games[roomCode];
@@ -113,6 +142,9 @@ function updateProblem(roomCode, operation) {
     if (!game) return;
     
     game.currentOperation = operation;
+    game.trazoAttempts = undefined;
+    game.trazoFailures = 0;
+    game.trazoReveal = undefined;
 
     if (operation === 'piramide') {
         ensureActiveTurn(roomCode);
@@ -121,6 +153,8 @@ function updateProblem(roomCode, operation) {
         game.currentProblem = flagsGame.generateProblem(game);
     } else if (operation === 'capitales') {
         game.currentProblem = capitalsGame.generateProblem(game);
+    } else if (operation === 'trazo') {
+        game.currentProblem = trazoGame.generateProblem(game);
     } else if (operation === 'mapamundi') {
         game.currentProblem = mapamundiGame.generateProblem(game); 
     } else {
@@ -143,12 +177,12 @@ io.on('connection', (socket) => {
             hostSocketId: socket.id,
             players: data.players.map(p => ({ 
                 name: p.name, connected: false, socketId: null,
-                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, capitales: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
+                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, capitales: {bien:0, mal:0}, trazo: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
             })),
             maxSuma: data.maxSuma, maxResta: data.maxResta,
             tablesMultiplicacion: [1,2,3,4,5,6,7,8,9,10], tablesDivision: [1,2,3,4,5,6,7,8,9,10],       
             continents: ['América', 'Europa', 'Asia', 'África', 'Oceanía'], 
-            mapMode: 'mapa', mapLang: 'es-ES', 
+            mapMode: 'mapa', mapLang: 'es-ES', trazoDifficulty: 'facil',
             currentPlayerIndex: 0, currentOperation: 'suma', currentProblem: {}, pyramidState: null
         };
         socket.join(roomCode); socket.roomId = roomCode;
@@ -203,7 +237,7 @@ io.on('connection', (socket) => {
             }
             game.players.push({
                 name: newPlayerName, connected: false, socketId: null,
-                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, capitales: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
+                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, capitales: {bien:0, mal:0}, trazo: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
             });
             if (game.pyramidState) {
                 game.pyramidState.players[newPlayerName] = {
@@ -234,6 +268,7 @@ io.on('connection', (socket) => {
             socket.emit('answerRejected', { message: 'Respuesta inválida. Revisa el formato e inténtalo de nuevo.', gameData: game });
             return;
         }
+        if (game.currentOperation === 'trazo' && !recordTrazoAttempt(game, userAnswer.attemptId)) return;
         const playerInTurnName = game.players[game.currentPlayerIndex].name;
         let isCorrect = false;
 
@@ -241,6 +276,8 @@ io.on('connection', (socket) => {
             isCorrect = flagsGame.checkAnswer(userAnswer, game.currentProblem.answer);
         } else if (game.currentOperation === 'capitales') {
             isCorrect = capitalsGame.checkAnswer(userAnswer, game.currentProblem.answer);
+        } else if (game.currentOperation === 'trazo') {
+            isCorrect = trazoGame.checkAnswer(userAnswer.path, game.currentProblem);
         } else if (game.currentOperation === 'piramide') { 
             isCorrect = piramideGame.checkAnswer(userAnswer, game.currentProblem.answer, game, playerInTurnName);
             
@@ -278,16 +315,28 @@ io.on('connection', (socket) => {
             if (game.currentOperation !== 'mapamundi' && game.currentOperation !== 'piramide') {
                 game.players[game.currentPlayerIndex].stats[game.currentOperation].bien++;
             }
-            io.to(roomCode).emit('answerResult', { isCorrect: true, correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, operation: game.currentOperation, players: game.players });
+            io.to(roomCode).emit('answerResult', { isCorrect: true, correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, problemId: game.currentOperation === 'trazo' ? game.currentProblem.id : undefined, operation: game.currentOperation, players: game.players });
             
             scheduleNextTurn(roomCode, game);
 
         } else if (!isCorrect && game.players.length > 0) {
+            if (game.currentOperation === 'trazo') {
+                failTrazoAttempt(roomCode, game, 'recorrido');
+                return;
+            }
             if (game.currentOperation !== 'mapamundi' && game.currentOperation !== 'piramide') {
                 game.players[game.currentPlayerIndex].stats[game.currentOperation].mal++;
             }
-            io.to(roomCode).emit('answerResult', { isCorrect: false, correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, operation: game.currentOperation, players: game.players });
+            io.to(roomCode).emit('answerResult', { isCorrect: false, correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, problemId: game.currentOperation === 'trazo' ? game.currentProblem.id : undefined, operation: game.currentOperation, players: game.players });
         }
+    });
+
+    // El fallo de un gesto incompleto se registra sin revelar ni cambiar la figura.
+    socket.on('trazoFail', (data) => {
+        const game = games[socket.roomId];
+        if (!isCurrentPlayer(socket, game) || game.currentOperation !== 'trazo' || !data || data.problemId !== game.currentProblem.id) return;
+        if (!['incompleto', 'repetido', 'reiniciado'].includes(data.reason) || !validTrazoAttemptId(data.attemptId) || !recordTrazoAttempt(game, data.attemptId)) return;
+        failTrazoAttempt(socket.roomId, game, data.reason);
     });
 
     socket.on('idkAnswer', () => {
@@ -295,6 +344,10 @@ io.on('connection', (socket) => {
         if (!roomCode || !games[roomCode]) return;
         const game = games[roomCode];
         if (!isCurrentPlayer(socket, game) || game.currentOperation === 'mapamundi') return;
+        if (game.currentOperation === 'trazo') {
+            revealTrazoSolution(roomCode, game, 'skipped');
+            return;
+        }
         io.to(roomCode).emit('answerResult', { isCorrect: 'skipped', correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, operation: game.currentOperation, players: game.players });
         scheduleNextTurn(roomCode, game);
     });
@@ -336,7 +389,8 @@ io.on('connection', (socket) => {
             const valid = ((data.operation === 'suma' || data.operation === 'resta') && validLimit(data.limit)) ||
                 ((data.operation === 'multiplicacion' || data.operation === 'division') && validList(data.tables, tables)) ||
                 (['banderas', 'capitales'].includes(data.operation) && validList(data.continents, continents)) ||
-                (data.operation === 'mapamundi' && ['mapa', 'tablon'].includes(data.mapMode) && ['es-ES', 'en-US'].includes(data.mapLang));
+                (data.operation === 'mapamundi' && ['mapa', 'tablon'].includes(data.mapMode) && ['es-ES', 'en-US'].includes(data.mapLang)) ||
+                (data.operation === 'trazo' && ['facil', 'medio', 'dificil'].includes(data.difficulty));
             if (!valid) { socket.emit('errorMsg', 'Configuracion invalida.'); return; }
             if (data.operation === 'suma') game.maxSuma = data.limit;
             if (data.operation === 'resta') game.maxResta = data.limit;                
@@ -344,6 +398,7 @@ io.on('connection', (socket) => {
             if (data.operation === 'division') game.tablesDivision = data.tables;          
             if (data.operation === 'banderas' || data.operation === 'capitales') game.continents = data.continents;
             if (data.operation === 'mapamundi') { game.mapMode = data.mapMode; game.mapLang = data.mapLang; }
+            if (data.operation === 'trazo') game.trazoDifficulty = data.difficulty;
             if (game.currentOperation === data.operation) {
                 updateProblem(roomCode, game.currentOperation);
                 io.to(roomCode).emit('newProblem', game);

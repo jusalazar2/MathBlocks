@@ -43,6 +43,9 @@ let reconnectIdentity = null;
 let awaitingRejoin = false;
 let latestGameData = null;
 let uiRevision = 0;
+let trazoSubmissionPending = false;
+let trazoAttemptCounter = 0;
+const trazoAttemptPrefix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 function disableAnswerControls() {
     answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
@@ -54,6 +57,30 @@ function canAnswer(gameData) {
     return !!(socket.connected && myIdentity && myIdentity !== 'Espectador' && player &&
         player.name === myIdentity && player.connected && player.socketId === socket.id && !gameData.transitionPending);
 }
+
+function newTrazoAttemptId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    return `${trazoAttemptPrefix}-${++trazoAttemptCounter}`;
+}
+
+// El módulo solo captura gestos; el orquestador comprueba turno y conexión.
+window.MathBlocksTrazo = {
+    canPlay() {
+        return !trazoSubmissionPending && latestGameData?.currentOperation === 'trazo' &&
+            latestGameData.currentProblem?.type === 'trazo' && canAnswer(latestGameData);
+    },
+    submit(path) {
+        if (!this.canPlay() || !Array.isArray(path)) return;
+        const problemId = latestGameData.currentProblem.id;
+        trazoSubmissionPending = true;
+        disableAnswerControls();
+        socket.emit('checkAnswer', { problemId, attemptId: newTrazoAttemptId(), path });
+    },
+    fail(reason) {
+        if (!this.canPlay() || !['incompleto', 'repetido', 'reiniciado'].includes(reason)) return;
+        socket.emit('trazoFail', { problemId: latestGameData.currentProblem.id, attemptId: newTrazoAttemptId(), reason });
+    }
+};
 
 function showRoomIdentity(identity) {
     myIdentity = identity;
@@ -256,6 +283,10 @@ async function loadGameModule(operation, revision) {
         folder = 'capitales';
         jsFile = 'capitales.js';
         moduleObjName = 'CapitalesGame';
+    } else if (operation === 'trazo') {
+        folder = 'trazo';
+        jsFile = 'trazo.js';
+        moduleObjName = 'TrazoGame';
     } else if (operation === 'mapamundi') { 
         folder = 'mapamundi';
         jsFile = 'mapamundi.js';
@@ -269,6 +300,9 @@ async function loadGameModule(operation, revision) {
     const mountPoint = document.getElementById('game-mount-point');
     if (mountPoint.getAttribute('data-current') === 'capitales' && folder !== 'capitales' && window.CapitalesGame?.destroy) {
         window.CapitalesGame.destroy();
+    }
+    if (mountPoint.getAttribute('data-current') === 'trazo' && folder !== 'trazo' && window.TrazoGame?.destroy) {
+        window.TrazoGame.destroy();
     }
 
     // 1. Si ya estamos en este juego, no hacemos nada
@@ -318,6 +352,8 @@ async function loadGameModule(operation, revision) {
 async function updateGameUI(gameData) {
     // Invalidate asynchronous module loads when a newer state arrives.
     const revision = ++uiRevision;
+    if (latestGameData?.currentOperation !== gameData.currentOperation ||
+        latestGameData?.currentProblem?.id !== gameData.currentProblem?.id) trazoSubmissionPending = false;
     latestGameData = gameData;
     voiceController.cancel();
     disableAnswerControls();
@@ -359,27 +395,30 @@ async function updateGameUI(gameData) {
         } else if (gameData.currentOperation === 'capitales') {
             questionTitle.textContent = "¿Cuál es la capital? Selecciona una opción.";
             answerInput.type = 'text';
+        } else if (gameData.currentOperation === 'trazo') {
+            questionTitle.textContent = 'Recorre todos los segmentos sin levantar el dedo ni repetirlos.';
+            answerInput.type = 'text';
         } else {
             questionTitle.textContent = "¿Cuál es el resultado?";
             answerInput.type = 'number';
         }
     }
-    // Capitales usa exclusivamente las cuatro opciones; conservamos el control
-    // global oculto para compartir la validación y el envío de respuestas.
-    const isCapitales = gameData.currentOperation === 'capitales';
-    answerInput.hidden = isCapitales;
-    verifyBtn.hidden = isCapitales;
-    document.getElementById('voice-answer-btn').hidden = isCapitales;
+    // Capitales y Trazo usan sus propios controles, pero conservan «No lo sé».
+    const usesOwnControls = ['capitales', 'trazo'].includes(gameData.currentOperation);
+    answerInput.hidden = usesOwnControls;
+    verifyBtn.hidden = usesOwnControls;
+    document.getElementById('voice-answer-btn').hidden = usesOwnControls;
+    document.getElementById('voice-status').hidden = usesOwnControls;
 
     // Lógica de Turnos (Global)
     if (gameData.players.length > 0) {
         const playerInTurn = gameData.players[gameData.currentPlayerIndex];
         currentPlayerDisplay.textContent = playerInTurn ? `Turno de: ${playerInTurn.name}` : 'Esperando...';
         
-        if (canAnswer(gameData)) {
+        if (canAnswer(gameData) && !(gameData.currentOperation === 'trazo' && trazoSubmissionPending)) {
             answerInput.disabled = false; verifyBtn.disabled = false; idkBtn.disabled = false;
             answerInput.placeholder = "¡Tu turno!";
-            if (!isCapitales) answerInput.focus();
+            if (!usesOwnControls) answerInput.focus();
         } else {
             answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
             answerInput.placeholder = playerInTurn ? `Esperando a ${playerInTurn.name}...` : '';
@@ -420,12 +459,15 @@ async function updateGameUI(gameData) {
         }
         if (gameData.mapMode) document.getElementById('host-map-mode').value = gameData.mapMode;
         if (gameData.mapLang) document.getElementById('host-map-lang').value = gameData.mapLang;
+        if (gameData.trazoDifficulty) document.getElementById('host-trazo-difficulty').value = gameData.trazoDifficulty;
     }
 }
 
 // Eventos desde el Servidor
 socket.on('disconnect', () => {
     ++uiRevision;
+    trazoSubmissionPending = false;
+    if (window.TrazoGame?.destroy) window.TrazoGame.destroy();
     voiceController.cancel();
     disableAnswerControls();
     pendingIdentity = null;
@@ -471,16 +513,29 @@ socket.on('identityRejected', ({ message, gameData }) => {
     alert(message || 'No se pudo seleccionar ese jugador.');
 });
 socket.on('answerRejected', ({ message, gameData }) => {
+    if (latestGameData?.currentOperation === 'trazo') {
+        trazoSubmissionPending = false;
+        window.TrazoGame?.showResult({ operation: 'trazo', isCorrect: false });
+    }
     feedbackMessage.textContent = message || 'Respuesta inválida.';
     feedbackMessage.className = 'feedback error';
     if (gameData) updateGameUI(gameData);
 });
 socket.on('newProblem', async (gameData) => {
+    trazoSubmissionPending = false;
     answerInput.value = ''; feedbackMessage.textContent = "";
     await updateGameUI(gameData);
 });
 
 socket.on('answerResult', (data) => {
+    if (data.operation === 'trazo' && (latestGameData?.currentOperation !== 'trazo' ||
+        (data.problemId != null && data.problemId !== latestGameData.currentProblem?.id))) return;
+    if (data.operation === 'trazo') trazoSubmissionPending = false;
+    if (Array.isArray(data.players) && latestGameData) {
+        localPlayers = data.players;
+        latestGameData = { ...latestGameData, players: data.players };
+        renderSidebar(latestGameData);
+    }
     appWrapper.classList.remove('party-animation', 'shake-animation');
     void appWrapper.offsetWidth; 
 
@@ -507,10 +562,12 @@ socket.on('answerResult', (data) => {
             confetti({ particleCount: 150, spread: 160, startVelocity: 30, gravity: 0.6, origin: { y: 0.5 }, colors: ['#3498DB', '#E74C3C', '#F1C40F', '#2ECC71', '#9B59B6'], zIndex: 1000 });
         }
         
-    } else if (data.isCorrect === 'skipped') {
+    } else if (data.isCorrect === 'skipped' || (data.operation === 'trazo' && data.isCorrect === 'failed')) {
         if (latestGameData) latestGameData = { ...latestGameData, transitionPending: true };
         disableAnswerControls();
-        feedbackMessage.textContent = `La respuesta es: ${data.correctAnswer} 👀`;
+        feedbackMessage.textContent = data.operation === 'trazo'
+            ? (data.isCorrect === 'failed' ? 'Tres intentos agotados. Observa la solución antes del siguiente turno.' : 'Observa la solución antes del siguiente turno.')
+            : `La respuesta es: ${data.correctAnswer} 👀`;
         feedbackMessage.className = "feedback";
         feedbackMessage.style.color = "#F39C12"; 
         
@@ -532,7 +589,7 @@ socket.on('answerResult', (data) => {
             verifyBtn.disabled = false;
             idkBtn.disabled = false;
             answerInput.value = '';
-            answerInput.focus();
+            if (!answerInput.hidden) answerInput.focus();
         }
         voiceController.sync();
         if (window[currentGameModuleObj] && window[currentGameModuleObj].showResult) {
@@ -541,11 +598,23 @@ socket.on('answerResult', (data) => {
     }
 });
 
+socket.on('trazoAttemptFailed', (data) => {
+    if (latestGameData?.currentOperation !== 'trazo' || data.problemId !== latestGameData.currentProblem?.id || !Array.isArray(data.players)) return;
+    localPlayers = data.players;
+    latestGameData = { ...latestGameData, players: data.players, trazoFailures: data.failures };
+    renderSidebar(latestGameData);
+    if (data.remaining > 0) {
+        feedbackMessage.textContent = `Intento ${data.failures} de 3. Te quedan ${data.remaining}.`;
+        feedbackMessage.className = 'feedback error';
+    }
+});
+
 // Enviar que no se sabe la respuesta
 idkBtn.addEventListener('click', () => {
     if (!idkBtn.disabled) {
         // 🛡️ BLOQUEO INMEDIATO
         answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
+        if (latestGameData?.currentOperation === 'trazo') trazoSubmissionPending = true;
         voiceController.sync();
         socket.emit('idkAnswer');
     }
@@ -566,7 +635,7 @@ function sendAnswer() {
 
 document.querySelectorAll('.op-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-        if (!answerInput.disabled) socket.emit('changeOperation', btn.getAttribute('data-op')); 
+        if (canAnswer(latestGameData) && !trazoSubmissionPending && !answerInput.disabled) socket.emit('changeOperation', btn.getAttribute('data-op'));
         else alert("¡Solo el jugador de turno puede cambiar la operación!");
     });
 });
@@ -614,6 +683,10 @@ document.getElementById('btn-open-stats').addEventListener('click', () => {
                     <span style="color: #333; font-weight: bold;">🏙️ Capitales:</span>
                     <span><span style="color: #2ECC71; font-weight: bold;">✔ ${p.stats.capitales?.bien || 0}</span> <span style="color: #ccc;">|</span> <span style="color: #E74C3C; font-weight: bold;">✖ ${p.stats.capitales?.mal || 0}</span></span>
                 </div>
+                <div style="display: flex; justify-content: space-between; padding: 5px 0; background: rgba(41, 128, 185, 0.1); border-radius: 5px; margin-top: 5px;">
+                    <span style="color: #333; font-weight: bold;">✏️ Un solo trazo:</span>
+                    <span><span style="color: #2ECC71; font-weight: bold;">✔ ${p.stats.trazo?.bien || 0}</span> <span style="color: #ccc;">|</span> <span style="color: #E74C3C; font-weight: bold;">✖ ${p.stats.trazo?.mal || 0}</span></span>
+                </div>
             </div>`;
     });
     
@@ -659,6 +732,10 @@ if (btnUpdateResta) {
     });
 }
 
+document.getElementById('btn-update-trazo').addEventListener('click', () => {
+    socket.emit('updateConfig', { operation: 'trazo', difficulty: document.getElementById('host-trazo-difficulty').value });
+});
+
 // --- LÓGICA DEL PODIO Y FIN DE JUEGO ---
 
 // 1. Botón del Host para terminar el juego manualmente
@@ -674,6 +751,8 @@ if (btnEndGame) {
 
 // 2. Escuchar cuando el servidor dice que el juego terminó y armar el Super Podio
 socket.on('gameEnded', (data) => {
+    trazoSubmissionPending = false;
+    if (window.TrazoGame?.destroy) window.TrazoGame.destroy();
     roomCode = null;
     awaitingRejoin = false;
     reconnectIdentity = null;
@@ -702,6 +781,7 @@ socket.on('gameEnded', (data) => {
         { key: 'division', label: 'DIVISIÓN', icon: '➗', color: '#16A085' },
         { key: 'banderas', label: 'BANDERAS', icon: '🌍', color: '#005C53' },
         { key: 'capitales', label: 'CAPITALES', icon: '🏙️', color: '#1765cd' },
+        { key: 'trazo', label: 'UN SOLO TRAZO', icon: '✏️', color: '#d97706' },
         { key: 'piramide', label: 'PIRÁMIDE MÍSTICA', icon: '🔺', color: '#9333ea' } // <-- ¡NUEVO!
     ];
 
