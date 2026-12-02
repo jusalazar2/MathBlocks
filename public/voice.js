@@ -44,6 +44,7 @@
         if (!result || result.operation === 'piramide' || result.operation === 'mapamundi') return '';
         const answer = result.correctAnswer;
         if ((typeof answer !== 'string' && typeof answer !== 'number') || String(answer).trim() === '') return '';
+        if (result.isCorrect === true && result.operation === 'capitales' && result.countryName) return `¡Correcto! La capital de ${result.countryName} es ${answer}.`;
         if (result.isCorrect === true) return `¡Correcto! La respuesta es ${answer}.`;
         if (result.isCorrect === false) return `La respuesta correcta era ${answer}. Sigue intentando.`;
         if (result.isCorrect === 'skipped') return `La respuesta correcta era ${answer}. Sigue intentando.`;

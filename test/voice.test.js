@@ -11,6 +11,7 @@ test('reconoce cantidades habituales en español sin aceptar frases ambiguas', (
 test('feedback habla aciertos y errores en matemáticas y banderas una sola vez', () => {
   assert.equal(feedbackMessage({ isCorrect: true, correctAnswer: 0, operation: 'suma' }), '¡Correcto! La respuesta es 0.');
   assert.equal(feedbackMessage({ isCorrect: false, correctAnswer: 'Colombia', operation: 'banderas' }), 'La respuesta correcta era Colombia. Sigue intentando.');
+  assert.equal(feedbackMessage({ isCorrect: true, correctAnswer: 'Bogotá', countryName: 'Colombia', operation: 'capitales' }), '¡Correcto! La capital de Colombia es Bogotá.');
   assert.equal(feedbackMessage({ isCorrect: 'skipped', correctAnswer: 5, operation: 'suma' }), 'La respuesta correcta era 5. Sigue intentando.');
   assert.equal(feedbackMessage({ isCorrect: true, correctAnswer: 1, operation: 'piramide' }), '');
   const spoken = [];
