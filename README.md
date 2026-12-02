@@ -18,6 +18,12 @@ Identifica el país al que pertenece cada bandera. El anfitrión puede elegir lo
 
 ![Juego para reconocer banderas](docs/screenshots/banderas.png)
 
+### Capitales
+
+Descubre dónde está un país en el mapa, observa su bandera y elige su capital entre cuatro opciones. El anfitrión selecciona los continentes (el filtro se comparte con Banderas); al acertar se anuncia el país y su capital. Los aciertos y errores cuentan para las estadísticas y el podio. Si el mapa no carga se muestra una referencia textual con las coordenadas del país.
+
+La selección omite países con capitales repartidas, estatus discutido o cambios en curso. Los datos se mantienen localmente y requieren revisión editorial periódica; los mapas y las banderas dependen de servicios externos.
+
 ### Mapamundi interactivo
 
 Explora países en un **mapa interactivo** con marcadores de banderas o cambia al **tablón de banderas**. Al seleccionar un país se reproduce su nombre con la voz del navegador; el anfitrión puede seleccionar español o inglés para la voz.
@@ -81,7 +87,7 @@ MathBlocks/
 │   ├── voice.js              # Reconocimiento y respuesta por voz
 │   ├── style.css             # Estilos base
 │   ├── modern.css            # Capa visual actual
-│   ├── games/                # Interfaces de matemáticas, banderas, mapa y pirámide
+│   ├── games/                # Interfaces de matemáticas, banderas, capitales, mapa y pirámide
 │   └── assets/               # Personajes e imágenes
 ├── docs/screenshots/         # Capturas actuales del README
 ├── test/                     # Pruebas automatizadas

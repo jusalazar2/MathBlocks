@@ -252,6 +252,10 @@ async function loadGameModule(operation, revision) {
         folder = 'banderas';
         jsFile = 'flags.js';
         moduleObjName = 'FlagsGame';
+    } else if (operation === 'capitales') {
+        folder = 'capitales';
+        jsFile = 'capitales.js';
+        moduleObjName = 'CapitalesGame';
     } else if (operation === 'mapamundi') { 
         folder = 'mapamundi';
         jsFile = 'mapamundi.js';
@@ -263,6 +267,9 @@ async function loadGameModule(operation, revision) {
     }
 
     const mountPoint = document.getElementById('game-mount-point');
+    if (mountPoint.getAttribute('data-current') === 'capitales' && folder !== 'capitales' && window.CapitalesGame?.destroy) {
+        window.CapitalesGame.destroy();
+    }
 
     // 1. Si ya estamos en este juego, no hacemos nada
     if (mountPoint.getAttribute('data-current') === folder) return moduleObjName;
@@ -349,16 +356,20 @@ async function updateGameUI(gameData) {
         if (gameData.currentOperation === 'banderas') {
             questionTitle.textContent = "¿A qué país pertenece esta bandera?";
             answerInput.type = 'text';
+        } else if (gameData.currentOperation === 'capitales') {
+            questionTitle.textContent = "¿Cuál es la capital? Selecciona una opción.";
+            answerInput.type = 'text';
         } else {
             questionTitle.textContent = "¿Cuál es el resultado?";
             answerInput.type = 'number';
         }
     }
-
-    // 2. DELEGACIÓN: Le decimos al archivo JS del mini-juego que pinte su "nivel"
-    if (window[currentGameModuleObj] && window[currentGameModuleObj].update) {
-        window[currentGameModuleObj].update(gameData);
-    }
+    // Capitales usa exclusivamente las cuatro opciones; conservamos el control
+    // global oculto para compartir la validación y el envío de respuestas.
+    const isCapitales = gameData.currentOperation === 'capitales';
+    answerInput.hidden = isCapitales;
+    verifyBtn.hidden = isCapitales;
+    document.getElementById('voice-answer-btn').hidden = isCapitales;
 
     // Lógica de Turnos (Global)
     if (gameData.players.length > 0) {
@@ -367,7 +378,8 @@ async function updateGameUI(gameData) {
         
         if (canAnswer(gameData)) {
             answerInput.disabled = false; verifyBtn.disabled = false; idkBtn.disabled = false;
-            answerInput.placeholder = "¡Tu turno!"; answerInput.focus();
+            answerInput.placeholder = "¡Tu turno!";
+            if (!isCapitales) answerInput.focus();
         } else {
             answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
             answerInput.placeholder = playerInTurn ? `Esperando a ${playerInTurn.name}...` : '';
@@ -375,6 +387,10 @@ async function updateGameUI(gameData) {
         }
     }
 
+    // El módulo recibe el estado después de habilitar/deshabilitar el turno.
+    if (window[currentGameModuleObj] && window[currentGameModuleObj].update) {
+        window[currentGameModuleObj].update(gameData);
+    }
     voiceController.sync();
 
     // ⚙️ MOSTRAR CONFIGURACIÓN DINÁMICA SOLO AL HOST
@@ -398,7 +414,7 @@ async function updateGameUI(gameData) {
             });
         }
         if (gameData.continents) {
-            document.querySelectorAll('#btn-group-banderas .continent-btn').forEach(btn => {
+            document.querySelectorAll('#btn-group-banderas .continent-btn, #btn-group-capitales .continent-btn').forEach(btn => {
                 btn.classList.toggle('active', gameData.continents.includes(btn.getAttribute('data-val')));
             });
         }
@@ -474,8 +490,10 @@ socket.on('answerResult', (data) => {
     if (data.isCorrect === true) {
         if (latestGameData) latestGameData = { ...latestGameData, transitionPending: true };
         disableAnswerControls();
-        feedbackMessage.textContent = data.operation !== 'piramide' && data.correctAnswer != null
-            ? `¡Correcto! La respuesta es ${data.correctAnswer}. 🎉` : "¡Excelente! 🎉";
+        feedbackMessage.textContent = data.operation === 'capitales' && data.countryName
+            ? `¡Correcto! La capital de ${data.countryName} es ${data.correctAnswer}. 🎉`
+            : data.operation !== 'piramide' && data.correctAnswer != null
+                ? `¡Correcto! La respuesta es ${data.correctAnswer}. 🎉` : "¡Excelente! 🎉";
         feedbackMessage.className = "feedback success";
         feedbackMessage.style.color = ""; 
         appWrapper.classList.add('party-animation');
@@ -517,6 +535,9 @@ socket.on('answerResult', (data) => {
             answerInput.focus();
         }
         voiceController.sync();
+        if (window[currentGameModuleObj] && window[currentGameModuleObj].showResult) {
+            window[currentGameModuleObj].showResult(data);
+        }
     }
 });
 
@@ -588,6 +609,10 @@ document.getElementById('btn-open-stats').addEventListener('click', () => {
                 <div style="display: flex; justify-content: space-between; padding: 5px 0; background: rgba(41, 128, 185, 0.1); border-radius: 5px; margin-top: 5px;">
                     <span style="color: #333; font-weight: bold;">🌍 Banderas:</span> 
                     <span><span style="color: #2ECC71; font-weight: bold;">✔ ${p.stats.banderas?.bien || 0}</span> <span style="color: #ccc;">|</span> <span style="color: #E74C3C; font-weight: bold;">✖ ${p.stats.banderas?.mal || 0}</span></span>
+                </div>
+                <div style="display: flex; justify-content: space-between; padding: 5px 0; background: rgba(41, 128, 185, 0.1); border-radius: 5px; margin-top: 5px;">
+                    <span style="color: #333; font-weight: bold;">🏙️ Capitales:</span>
+                    <span><span style="color: #2ECC71; font-weight: bold;">✔ ${p.stats.capitales?.bien || 0}</span> <span style="color: #ccc;">|</span> <span style="color: #E74C3C; font-weight: bold;">✖ ${p.stats.capitales?.mal || 0}</span></span>
                 </div>
             </div>`;
     });
@@ -676,6 +701,7 @@ socket.on('gameEnded', (data) => {
         { key: 'multiplicacion', label: 'MULTIPLICACIÓN', icon: '✖️', color: '#2C3E50' },
         { key: 'division', label: 'DIVISIÓN', icon: '➗', color: '#16A085' },
         { key: 'banderas', label: 'BANDERAS', icon: '🌍', color: '#005C53' },
+        { key: 'capitales', label: 'CAPITALES', icon: '🏙️', color: '#1765cd' },
         { key: 'piramide', label: 'PIRÁMIDE MÍSTICA', icon: '🔺', color: '#9333ea' } // <-- ¡NUEVO!
     ];
 
@@ -801,6 +827,15 @@ if (btnUpdateBanderas) {
         const activeContinents = Array.from(document.querySelectorAll('#btn-group-banderas .continent-btn.active')).map(b => b.getAttribute('data-val'));
         if(activeContinents.length === 0) return alert('¡Debes seleccionar al menos un continente!');
         socket.emit('updateConfig', { operation: 'banderas', continents: activeContinents });
+    });
+}
+
+const btnUpdateCapitales = document.getElementById('btn-update-capitales');
+if (btnUpdateCapitales) {
+    btnUpdateCapitales.addEventListener('click', () => {
+        const activeContinents = Array.from(document.querySelectorAll('#btn-group-capitales .continent-btn.active')).map(b => b.getAttribute('data-val'));
+        if (activeContinents.length === 0) return alert('¡Debes seleccionar al menos un continente!');
+        socket.emit('updateConfig', { operation: 'capitales', continents: activeContinents });
     });
 }
 

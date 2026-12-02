@@ -5,6 +5,7 @@ const { randomBytes } = require('crypto');
 
 const mathGame = require('./server/games/matematicas');
 const flagsGame = require('./server/games/banderas');
+const capitalsGame = require('./server/games/capitales');
 const mapamundiGame = require('./server/games/mapamundi'); 
 const piramideGame = require('./server/games/piramide');
 
@@ -14,7 +15,7 @@ const io = new Server(server);
 
 app.use(express.static('public'));
 const games = Object.create(null);
-const operations = new Set(['suma', 'resta', 'multiplicacion', 'division', 'banderas', 'mapamundi', 'piramide']);
+const operations = new Set(['suma', 'resta', 'multiplicacion', 'division', 'banderas', 'capitales', 'mapamundi', 'piramide']);
 const continents = new Set(['Am\u00e9rica', 'Europa', 'Asia', '\u00c1frica', 'Ocean\u00eda']);
 const MAX_PLAYERS = 20;
 
@@ -58,6 +59,7 @@ function validPyramidAction(action, game) {
 function validAnswer(answer, game) {
     if (game.currentOperation === 'piramide') return validPyramidAction(answer, game);
     if (game.currentOperation === 'banderas') return typeof answer === 'string' && answer.length > 0 && answer.length <= 100;
+    if (game.currentOperation === 'capitales') return typeof answer === 'string' && Array.isArray(game.currentProblem.options) && game.currentProblem.options.includes(answer);
     if (game.currentOperation === 'mapamundi') return false;
     return (typeof answer === 'string' && /^-?\d{1,10}$/.test(answer)) ||
         (typeof answer === 'number' && Number.isSafeInteger(answer));
@@ -117,6 +119,8 @@ function updateProblem(roomCode, operation) {
         game.currentProblem = piramideGame.generateProblem(game); 
     } else if (operation === 'banderas') {
         game.currentProblem = flagsGame.generateProblem(game);
+    } else if (operation === 'capitales') {
+        game.currentProblem = capitalsGame.generateProblem(game);
     } else if (operation === 'mapamundi') {
         game.currentProblem = mapamundiGame.generateProblem(game); 
     } else {
@@ -139,7 +143,7 @@ io.on('connection', (socket) => {
             hostSocketId: socket.id,
             players: data.players.map(p => ({ 
                 name: p.name, connected: false, socketId: null,
-                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
+                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, capitales: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
             })),
             maxSuma: data.maxSuma, maxResta: data.maxResta,
             tablesMultiplicacion: [1,2,3,4,5,6,7,8,9,10], tablesDivision: [1,2,3,4,5,6,7,8,9,10],       
@@ -199,7 +203,7 @@ io.on('connection', (socket) => {
             }
             game.players.push({
                 name: newPlayerName, connected: false, socketId: null,
-                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
+                stats: { suma: {bien:0, mal:0}, resta: {bien:0, mal:0}, multiplicacion: {bien:0, mal:0}, division: {bien:0, mal:0}, banderas: {bien:0, mal:0}, capitales: {bien:0, mal:0}, piramide: {bien:0, mal:0} }
             });
             if (game.pyramidState) {
                 game.pyramidState.players[newPlayerName] = {
@@ -235,6 +239,8 @@ io.on('connection', (socket) => {
 
         if (game.currentOperation === 'banderas') {
             isCorrect = flagsGame.checkAnswer(userAnswer, game.currentProblem.answer);
+        } else if (game.currentOperation === 'capitales') {
+            isCorrect = capitalsGame.checkAnswer(userAnswer, game.currentProblem.answer);
         } else if (game.currentOperation === 'piramide') { 
             isCorrect = piramideGame.checkAnswer(userAnswer, game.currentProblem.answer, game, playerInTurnName);
             
@@ -272,7 +278,7 @@ io.on('connection', (socket) => {
             if (game.currentOperation !== 'mapamundi' && game.currentOperation !== 'piramide') {
                 game.players[game.currentPlayerIndex].stats[game.currentOperation].bien++;
             }
-            io.to(roomCode).emit('answerResult', { isCorrect: true, correctAnswer: game.currentProblem.answer, operation: game.currentOperation, players: game.players });
+            io.to(roomCode).emit('answerResult', { isCorrect: true, correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, operation: game.currentOperation, players: game.players });
             
             scheduleNextTurn(roomCode, game);
 
@@ -280,7 +286,7 @@ io.on('connection', (socket) => {
             if (game.currentOperation !== 'mapamundi' && game.currentOperation !== 'piramide') {
                 game.players[game.currentPlayerIndex].stats[game.currentOperation].mal++;
             }
-            io.to(roomCode).emit('answerResult', { isCorrect: false, correctAnswer: game.currentProblem.answer, operation: game.currentOperation, players: game.players });
+            io.to(roomCode).emit('answerResult', { isCorrect: false, correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, operation: game.currentOperation, players: game.players });
         }
     });
 
@@ -289,7 +295,7 @@ io.on('connection', (socket) => {
         if (!roomCode || !games[roomCode]) return;
         const game = games[roomCode];
         if (!isCurrentPlayer(socket, game) || game.currentOperation === 'mapamundi') return;
-        io.to(roomCode).emit('answerResult', { isCorrect: 'skipped', correctAnswer: game.currentProblem.answer, operation: game.currentOperation, players: game.players });
+        io.to(roomCode).emit('answerResult', { isCorrect: 'skipped', correctAnswer: game.currentProblem.answer, countryName: game.currentOperation === 'capitales' ? game.currentProblem.countryName : undefined, operation: game.currentOperation, players: game.players });
         scheduleNextTurn(roomCode, game);
     });
 
@@ -329,14 +335,14 @@ io.on('connection', (socket) => {
             const tables = new Set([1,2,3,4,5,6,7,8,9,10]);
             const valid = ((data.operation === 'suma' || data.operation === 'resta') && validLimit(data.limit)) ||
                 ((data.operation === 'multiplicacion' || data.operation === 'division') && validList(data.tables, tables)) ||
-                (data.operation === 'banderas' && validList(data.continents, continents)) ||
+                (['banderas', 'capitales'].includes(data.operation) && validList(data.continents, continents)) ||
                 (data.operation === 'mapamundi' && ['mapa', 'tablon'].includes(data.mapMode) && ['es-ES', 'en-US'].includes(data.mapLang));
             if (!valid) { socket.emit('errorMsg', 'Configuracion invalida.'); return; }
             if (data.operation === 'suma') game.maxSuma = data.limit;
             if (data.operation === 'resta') game.maxResta = data.limit;                
             if (data.operation === 'multiplicacion') game.tablesMultiplicacion = data.tables;
             if (data.operation === 'division') game.tablesDivision = data.tables;          
-            if (data.operation === 'banderas') game.continents = data.continents; 
+            if (data.operation === 'banderas' || data.operation === 'capitales') game.continents = data.continents;
             if (data.operation === 'mapamundi') { game.mapMode = data.mapMode; game.mapLang = data.mapLang; }
             if (game.currentOperation === data.operation) {
                 updateProblem(roomCode, game.currentOperation);

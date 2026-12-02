@@ -87,6 +87,19 @@
                         <button id="btn-update-banderas" class="btn-primary" style="width: 100%; padding: 5px 10px; font-size: 12px; margin-top: 10px;">Aplicar Continentes</button>
                     </div>
 
+                    <!-- Capitales comparte la selección de continentes con Banderas. -->
+                    <div id="config-capitales" class="game-config" style="display: none;">
+                        <label style="font-size: 12px; color: #ddd;">Continentes a evaluar:</label>
+                        <div id="btn-group-capitales" style="display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; justify-content: center;">
+                            <button class="continent-btn active" data-val="América">América</button>
+                            <button class="continent-btn active" data-val="Europa">Europa</button>
+                            <button class="continent-btn active" data-val="Asia">Asia</button>
+                            <button class="continent-btn active" data-val="África">África</button>
+                            <button class="continent-btn active" data-val="Oceanía">Oceanía</button>
+                        </div>
+                        <button id="btn-update-capitales" class="btn-primary" style="width: 100%; padding: 5px 10px; font-size: 12px; margin-top: 10px;">Aplicar Continentes</button>
+                    </div>
+
                     <!-- Config Mapamundi -->
                     <div id="config-mapamundi" class="game-config" style="display: none;">
                         <label style="font-size: 12px; color: #ddd;">Modo de Visualización:</label>
@@ -138,6 +151,7 @@
                     <button class="op-btn" data-op="multiplicacion"><span class="op-icon">x</span><span class="op-text">Multiplicación</span></button>
                     <button class="op-btn" data-op="division"><span class="op-icon">÷</span><span class="op-text">División</span></button>
                     <button class="op-btn" data-op="banderas"><span class="op-icon">🌍</span><span class="op-text">Banderas</span></button>
+                    <button class="op-btn" data-op="capitales"><span class="op-icon">🏙️</span><span class="op-text">Capitales</span></button>
                     <button class="op-btn" data-op="mapamundi"><span class="op-icon">🗺️</span><span class="op-text">Mapa</span></button>
                     <button class="op-btn" data-op="piramide"><span class="op-icon">🔺</span><span class="op-text">Pirámide</span></button>
                 </div>

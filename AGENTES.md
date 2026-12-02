@@ -15,6 +15,12 @@ En `openclawv.1`, creada desde `main` el 1 de diciembre de 2026:
 - Se añadió `npm test` con pruebas de los cuatro motores y de un flujo real de Socket.IO. No se añadieron dependencias; el test de Socket usa `WebSocket` integrado de Node.
 - Se agregó respuesta por voz para matemáticas y banderas en `public/voice.js`. El jugador activa el micrófono y revisa la transcripción antes de pulsar Verificar; se aborta la escucha al cambiar el turno o la pregunta. Reconoce números españoles entre 0 y 10.000. El navegador puede enviar audio a un servicio externo de reconocimiento; se requiere navegador compatible y autorización de micrófono. En dispositivos remotos, HTTP por IP LAN no es un contexto seguro y hay que habilitar HTTPS confiable. El dominio HTTPS de Render no necesita certificados locales. Se mantiene la respuesta escrita como alternativa. Los resultados escritos y hablados reciben un mensaje de voz; al fallar el servidor incluye y revela la respuesta correcta, por solicitud expresa del usuario.
 
+## Juego de Capitales
+
+En la rama `juego-capitales` se añadió un juego de cuatro opciones con nombre, bandera y ubicación del país. `server/games/capitales.js` reutiliza la geografía de Mapamundi y `capitales-data.js` contiene capitales y exclusiones; el filtro de continentes es compartido con Banderas. El servidor acepta únicamente una de las opciones publicadas, respeta turnos y registra estadísticas. El cliente usa `public/games/capitales/`, marca el país en jsVectorMap y ofrece coordenadas textuales si el mapa no carga. El acierto se anuncia mediante `voice.js`.
+
+El conjunto omite casos ambiguos y no es exhaustivo: verificar periódicamente la base de capitales con fuentes confiables. El mapa y las banderas dependen de CDN. Se probaron generación, selección de continentes, estadísticas y turnos mediante Socket.IO; mantener también pruebas visuales para pantallas pequeñas y fallos de recursos.
+
 ## Arquitectura y operación
 
 - `server.js`: Express, Socket.IO, salas en memoria, validación, turnos y difusión del estado.
