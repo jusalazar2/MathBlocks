@@ -36,6 +36,7 @@ module.exports = {
     },
 
     checkAnswer: function(userAnswer, correctAnswer) {
-        return parseInt(userAnswer) === correctAnswer;
+        const text = String(userAnswer).trim();
+        return /^-?\d+$/.test(text) && Number(text) === correctAnswer;
     }
 };

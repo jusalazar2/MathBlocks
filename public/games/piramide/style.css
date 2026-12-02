@@ -212,8 +212,8 @@
 .pyramid-circle.highlight:hover { transform: scale(1.25); }
 
 /* RULES MODAL (REACT STYLE) */
-.modal { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.8); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 16px; }
-.modal-content { background: #0f172a; border: 1px solid #334155; color: white; padding: 24px; border-radius: 24px; max-width: 400px; width: 100%; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
+#react-pyramid-container .modal { display: none; position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,0.8); backdrop-filter: blur(4px); align-items: center; justify-content: center; padding: 16px; }
+#react-pyramid-container .modal-content { background: #0f172a; border: 1px solid #334155; color: white; padding: 24px; border-radius: 24px; max-width: 400px; width: 100%; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5); }
 .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .modal-header h3 { font-size: 18px; font-weight: bold; margin: 0; color: white; }
 .modal-close-btn { background: transparent; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; padding: 0; line-height: 1; transition: 0.2s; }

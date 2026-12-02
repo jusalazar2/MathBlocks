@@ -3,8 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MathBlocks - Plataforma Modular</title>
+    <meta name="description" content="Aprende matemáticas y geografía jugando en equipo con MathBlocks.">
+    <meta name="theme-color" content="#1765cd">
+    <title>MathBlocks | Aprende jugando</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="modern.css">
     <!-- Librerías Globales -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/jsvectormap/dist/css/jsvectormap.min.css" />
     <script src="https://cdn.jsdelivr.net/npm/jsvectormap"></script>
@@ -113,7 +116,7 @@
             
             <!-- HEADER GLOBAL -->
             <header class="top-bar">
-                <button id="mobile-menu-btn" class="btn-primary" style="display: none; padding: 5px 15px; font-size: 20px;">☰ Jugadores</button>
+                <button id="mobile-menu-btn" class="btn-primary" aria-controls="sidebar" aria-expanded="false" style="display: none; padding: 5px 15px; font-size: 20px;">☰ Jugadores</button>
                 <h1 class="logo">MathBlocks</h1>
                 <div id="identity-display" style="display: none; background: rgba(0,0,0,0.2); padding: 5px 15px; border-radius: 20px;">
                     <span style="font-weight: bold;">Yo soy: <span id="my-name-text" style="color: #F1C40F;">---</span></span>
@@ -154,11 +157,13 @@
             <footer class="interaction-card" style="width: 100%; max-width: 600px; margin: 0 auto 20px auto;">
                 <h2 id="question-title">¿Cuál es el resultado?</h2>
                 <div class="input-group">
-                    <input type="number" id="answer-input" placeholder="Escribe aquí" autocomplete="off" disabled>
+                    <input type="number" id="answer-input" placeholder="Escribe aquí" aria-label="Tu respuesta" autocomplete="off" disabled>
+                    <button type="button" id="voice-answer-btn" class="btn-outline voice-answer-btn" aria-pressed="false" aria-describedby="voice-status" disabled>🎙️ Responder hablando</button>
                     <button id="verify-btn" class="btn-primary" disabled>Verificar</button>
                     <button id="idk-btn" class="btn-outline" style="background: #F39C12; color: white; border: none;" disabled>No lo sé 🤔</button>
                 </div>
-                <div id="feedback-message" class="feedback"></div>
+                <div id="voice-status" class="voice-status" role="status" aria-live="polite"></div>
+                <div id="feedback-message" class="feedback" role="status" aria-live="polite"></div>
             </footer>
 
         </div>
@@ -169,16 +174,19 @@
     <!-- ========================================== -->
     <div id="welcome-modal" class="modal active">
         <div class="modal-content" style="text-align: center;">
-            <h2 style="font-size: 30px; color: #2980B9;">🎮 MathBlocks</h2>
-            <button id="btn-show-create" class="btn-primary" style="width: 100%; margin-bottom: 15px;">Crear Nuevo Juego</button>
-            <button id="btn-show-join" class="btn-outline" style="width: 100%; color: #333; background: #eee;">Unirme a un Juego</button>
+            <span class="welcome-kicker">Aprender es una aventura</span>
+            <h2>¡Hola, exploradores! 👋</h2>
+            <p class="welcome-copy">Descubre números, banderas y lugares del mundo mientras juegas con los tuyos.</p>
+            <div class="welcome-highlights" aria-label="Actividades disponibles"><span>🔢 Matemáticas</span><span>🌍 Geografía</span><span>🔺 Pirámide</span></div>
+            <button id="btn-show-create" class="btn-primary" style="width: 100%; margin-bottom: 12px;">Crear una partida →</button>
+            <button id="btn-show-join" class="btn-outline" style="width: 100%;">Unirme con un código</button>
         </div>
     </div>
 
     <div id="join-modal" class="modal">
         <div class="modal-content" style="text-align: center;">
             <h2>Unirse al Juego</h2>
-            <input type="text" id="join-code-input" placeholder="PIN de 8 dígitos" style="width: 100%; padding: 15px; font-size: 20px; text-align: center; border-radius: 10px; border: 2px solid #ddd; margin-bottom: 20px; text-transform: uppercase;">
+            <input type="text" id="join-code-input" placeholder="Código de 8 caracteres" aria-label="Código de la sala" maxlength="8" style="width: 100%; padding: 15px; font-size: 20px; text-align: center; border-radius: 10px; border: 2px solid #ddd; margin-bottom: 20px; text-transform: uppercase;">
             <button id="btn-join-game" class="btn-primary" style="width: 100%; margin-bottom: 10px;">Buscar Sala</button>
             <button id="btn-back-from-join" class="btn-outline" style="width: 100%; color: #333; background: transparent; border: none;">Volver</button>
         </div>
@@ -236,6 +244,7 @@
     <!-- Scripts Globales -->
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="/socket.io/socket.io.js"></script>
+    <script src="voice.js"></script>
     <script src="app.js"></script>
 </body>
 </html>
