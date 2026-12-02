@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 
-function client() {
+function client(options = {}) {
   const elements = new Map();
   class Element {
     constructor(id = '') {
@@ -87,7 +87,7 @@ function client() {
   vm.runInNewContext(source, {
     io: () => socket, document: doc, window,
     alert: text => alerts.push(text), confirm: () => true,
-    console, fetch: async () => ({ text: async () => '' })
+    console, fetch: options.fetch || (async () => ({ text: async () => '' }))
   }, { filename: 'public/app.js' });
   return { socket, el, sent, alerts };
 }
@@ -229,6 +229,25 @@ test('a stale asynchronous state cannot reactivate controls after disconnect', a
   await c.socket.receive('disconnect');
   await pending;
   assert.equal(c.el('answer-input').disabled, true);
+});
+
+test('late module fetch cannot replace a newer game screen', async () => {
+  let resolveFetch;
+  const c = client({ fetch: () => new Promise(resolve => { resolveFetch = resolve; }) });
+  const mount = c.el('game-mount-point');
+  mount.innerHTML = 'math screen';
+  await c.socket.receive('roomFound', room(game([free('Ana')])));
+  c.el('btn-spectator').click(); await flush();
+  const oldState = c.socket.receive('syncState', {
+    roomCode: 'ABC12345', gameData: game([free('Ana')], 0, { currentOperation: 'banderas' })
+  });
+  await flush();
+  assert.equal(typeof resolveFetch, 'function');
+  await c.socket.receive('syncState', { roomCode: 'ABC12345', gameData: game([free('Ana')]) });
+  resolveFetch({ text: async () => 'stale flags screen' });
+  await oldState;
+  assert.equal(mount.innerHTML, 'math screen');
+  assert.equal(mount.getAttribute('data-current'), 'matematicas');
 });
 
 test('closed room after participant reconnect is not retried indefinitely', async () => {
