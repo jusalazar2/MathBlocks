@@ -24,9 +24,13 @@ Descubre dónde está un país en el mapa, observa su bandera y elige su capital
 
 La selección omite países con capitales repartidas, estatus discutido o cambios en curso. Los datos se mantienen localmente y requieren revisión editorial periódica; los mapas y las banderas dependen de servicios externos.
 
+![Juego de Capitales con bandera, mapa y opciones de respuesta](docs/screenshots/capitales.png)
+
 ### Un solo trazo
 
 Recorre todas las líneas de una figura en un movimiento continuo, con ratón o dedo. Puedes empezar por cualquier punto y volver a visitarlo, pero no repetir una línea: si la repites o sueltas antes de terminar, el intento falla. Tras tres intentos fallidos o al pulsar **No lo sé**, se muestra un recorrido válido antes de pasar al siguiente turno. Las figuras aparecen automáticamente, combinando diseños reconocibles y variaciones generadas; el anfitrión elige entre tres dificultades. Los aciertos y fallos cuentan en las estadísticas y el podio.
+
+![Juego Un solo trazo con una figura de líneas y puntos](docs/screenshots/un-solo-trazo.png)
 
 ### Mapamundi interactivo
 
