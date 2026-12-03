@@ -1,0 +1,22 @@
+<section id="lectura-game" class="lectura-game" aria-labelledby="lectura-title">
+    <p class="lectura-eyebrow">Vamos a leer</p>
+    <h2 id="lectura-title">Lee y forma las palabras</h2>
+    <p>Escucha, toca las sílabas y arma la frase. También puedes escribirla.</p>
+    <div id="lectura-picture" class="lectura-picture" role="img" aria-label="Ilustración de la lectura">📖</div>
+    <div class="lectura-actions">
+        <button id="lectura-speak" type="button">🔊 Escuchar frase</button>
+    </div>
+    <p class="lectura-label">Toca cada sílaba o palabra para seguir la lectura:</p>
+    <div id="lectura-syllables" class="lectura-syllables" aria-label="Sílabas de la frase"></div>
+    <p class="lectura-label">Si hay fichas, ordénalas tocándolas:</p>
+    <div id="lectura-tiles" class="lectura-tiles" aria-label="Fichas disponibles"></div>
+    <div class="lectura-actions"><button id="lectura-undo" type="button">Quitar última ficha</button><button id="lectura-reset" type="button">Empezar de nuevo</button></div>
+    <label for="lectura-answer">Tu frase (puedes editarla)</label>
+    <input id="lectura-answer" type="text" autocomplete="off" maxlength="300" placeholder="Escribe o forma la frase">
+    <div class="lectura-actions">
+        <button id="lectura-mic" type="button" aria-pressed="false">🎙️ Dictar frase</button>
+        <button id="lectura-verify" class="lectura-verify" type="button">Verificar</button>
+    </div>
+    <p class="lectura-privacy">El micrófono solo se activa al tocar Dictar y requiere tu permiso. El navegador puede enviar el audio a un proveedor de reconocimiento; este juego no guarda audio. Revisa la transcripción antes de verificar.</p>
+    <p id="lectura-status" class="lectura-status" role="status" aria-live="polite">Esperando el turno del jugador.</p>
+</section>
