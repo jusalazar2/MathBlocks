@@ -1,6 +1,6 @@
 # 🔢 MathBlocks
 
-**Aprende matemáticas y geografía jugando en equipo.** MathBlocks es una plataforma educativa multijugador en tiempo real, pensada para familias y aulas. Crea una sala, comparte el código y participa desde distintos dispositivos.
+**Aprende matemáticas, lectura y geografía jugando en equipo.** MathBlocks es una plataforma educativa multijugador en tiempo real, pensada para familias y aulas. Crea una sala, comparte el código y participa desde distintos dispositivos.
 
 ![Pantalla de bienvenida de MathBlocks](docs/screenshots/bienvenida.png)
 
@@ -33,6 +33,12 @@ Recorre todas las líneas de una figura en un movimiento continuo, con ratón o 
 En pantallas táctiles, desliza fuera del tablero para desplazar la página. Al jugar, la zona de detección de cada punto se amplía cuando el espacio de la figura lo permite.
 
 ![Juego Un solo trazo con una figura de líneas y puntos](docs/screenshots/un-solo-trazo.png)
+
+### Lectura
+
+El anfitrión elige entre sílabas, palabras, frases y párrafos. En el primer nivel, lee una palabra ilustrada y ordena sus sílabas; en todos los niveles puedes escribir o dictar y revisar el texto antes de verificar. Toca una sílaba o palabra para escucharla y seguirla visualmente. El reconocimiento de voz puede resaltar coincidencias al terminar de escuchar, pero es orientativo: no evalúa pronunciación y puedes corregir o seguir manualmente sin penalización por problemas del micrófono.
+
+El micrófono requiere permiso, un navegador compatible y un contexto seguro (normalmente HTTPS para otros dispositivos); el navegador podría enviar el audio a un proveedor de reconocimiento. El juego no guarda audio. El botón **Activar/probar voz** permite probar la reproducción en cada dispositivo; se puede seguir jugando con texto si el sonido o el reconocimiento no están disponibles.
 
 ### Mapamundi interactivo
 

@@ -44,6 +44,7 @@ let awaitingRejoin = false;
 let latestGameData = null;
 let uiRevision = 0;
 let trazoSubmissionPending = false;
+let lecturaSubmissionPending = false;
 let trazoAttemptCounter = 0;
 const trazoAttemptPrefix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
@@ -79,6 +80,24 @@ window.MathBlocksTrazo = {
     fail(reason) {
         if (!this.canPlay() || !['incompleto', 'repetido', 'reiniciado'].includes(reason)) return;
         socket.emit('trazoFail', { problemId: latestGameData.currentProblem.id, attemptId: newTrazoAttemptId(), reason });
+    }
+};
+
+// El módulo de lectura prepara la respuesta; el servidor valida turno y problema.
+window.MathBlocksLectura = {
+    canPlay() {
+        return !lecturaSubmissionPending && latestGameData?.currentOperation === 'lectura' &&
+            latestGameData.currentProblem?.type === 'lectura' && canAnswer(latestGameData);
+    },
+    submit(text) {
+        if (!this.canPlay() || typeof text !== 'string' || !text.trim() || text.length > 500) return false;
+        lecturaSubmissionPending = true;
+        disableAnswerControls();
+        socket.emit('checkAnswer', { problemId: latestGameData.currentProblem.id, answer: text.trim() });
+        return true;
+    },
+    speak(text) {
+        return !!window.MathBlocksVoice.speakText?.(text, window);
     }
 };
 
@@ -287,6 +306,10 @@ async function loadGameModule(operation, revision) {
         folder = 'trazo';
         jsFile = 'trazo.js';
         moduleObjName = 'TrazoGame';
+    } else if (operation === 'lectura') {
+        folder = 'lectura';
+        jsFile = 'lectura.js';
+        moduleObjName = 'LecturaGame';
     } else if (operation === 'mapamundi') { 
         folder = 'mapamundi';
         jsFile = 'mapamundi.js';
@@ -304,34 +327,53 @@ async function loadGameModule(operation, revision) {
     if (mountPoint.getAttribute('data-current') === 'trazo' && folder !== 'trazo' && window.TrazoGame?.destroy) {
         window.TrazoGame.destroy();
     }
-
-    // 1. Si ya estamos en este juego, no hacemos nada
-    if (mountPoint.getAttribute('data-current') === folder) return moduleObjName;
-
-    // 2. Inyectar el HTML (desde caché o bajándolo)
-    if (gameCache[folder]) {
-        mountPoint.innerHTML = gameCache[folder];
-    } else {
-        try {
-            const response = await fetch(`/games/${folder}/index.html`);
-            const htmlText = await response.text();
-            gameCache[folder] = htmlText;
-            if (revision !== uiRevision || !socket.connected) return moduleObjName;
-            mountPoint.innerHTML = htmlText;
-        } catch (error) { console.error("Error cargando HTML del juego:", error); }
+    if (mountPoint.getAttribute('data-current') === 'lectura' && folder !== 'lectura' && window.LecturaGame?.destroy) {
+        window.LecturaGame.destroy();
     }
-    if (revision !== uiRevision || !socket.connected) return moduleObjName;
-    mountPoint.setAttribute('data-current', folder);
 
-    // 3. Inyectar el JS dinámicamente si no existe aún
-    if (!document.getElementById(`script-${folder}`)) {
+    // La marca del HTML no implica que el script haya terminado de cargar.
+    if (mountPoint.getAttribute('data-current') !== folder) {
+        if (gameCache[folder]) {
+            mountPoint.innerHTML = gameCache[folder];
+        } else {
+            try {
+                const response = await fetch(`/games/${folder}/index.html`);
+                const htmlText = await response.text();
+                gameCache[folder] = htmlText;
+                if (revision !== uiRevision || !socket.connected) return moduleObjName;
+                mountPoint.innerHTML = htmlText;
+            } catch (error) { console.error("Error cargando HTML del juego:", error); }
+        }
+        if (revision !== uiRevision || !socket.connected) return moduleObjName;
+        mountPoint.setAttribute('data-current', folder);
+    }
+
+    // Una sola carga por carpeta; las actualizaciones concurrentes la comparten.
+    const loads = loadGameModule.scriptLoads ||= new Map();
+    let loading = loads.get(folder);
+    if (!loading && !window[moduleObjName]) {
         const script = document.createElement('script');
         script.id = `script-${folder}`;
         script.src = `/games/${folder}/${jsFile}`;
+        loading = new Promise(resolve => {
+            script.onload = () => resolve(true);
+            script.onerror = () => {
+                script.remove();
+                console.error(`Error cargando el script del juego: ${script.src}`);
+                resolve(false);
+            };
+        });
+        loads.set(folder, loading);
         document.body.appendChild(script);
-        
-        // Esperamos a que el navegador termine de leer el archivo JS
-        await new Promise(resolve => script.onload = resolve);
+    }
+    if (loading) {
+        const loaded = await loading;
+        if (loads.get(folder) === loading) loads.delete(folder);
+        if (!loaded) {
+            // Evitar que el estado fallido continúe habilitando controles sin módulo.
+            if (revision === uiRevision) ++uiRevision;
+            return moduleObjName;
+        }
     }
 
     if (revision !== uiRevision || !socket.connected) return moduleObjName;
@@ -354,6 +396,8 @@ async function updateGameUI(gameData) {
     const revision = ++uiRevision;
     if (latestGameData?.currentOperation !== gameData.currentOperation ||
         latestGameData?.currentProblem?.id !== gameData.currentProblem?.id) trazoSubmissionPending = false;
+    if (latestGameData?.currentOperation !== gameData.currentOperation ||
+        latestGameData?.currentProblem?.id !== gameData.currentProblem?.id) lecturaSubmissionPending = false;
     latestGameData = gameData;
     voiceController.cancel();
     disableAnswerControls();
@@ -398,13 +442,16 @@ async function updateGameUI(gameData) {
         } else if (gameData.currentOperation === 'trazo') {
             questionTitle.textContent = 'Recorre todos los segmentos sin levantar el dedo ni repetirlos.';
             answerInput.type = 'text';
+        } else if (gameData.currentOperation === 'lectura') {
+            questionTitle.textContent = 'Lee y forma la palabra.';
+            answerInput.type = 'text';
         } else {
             questionTitle.textContent = "¿Cuál es el resultado?";
             answerInput.type = 'number';
         }
     }
     // Capitales y Trazo usan sus propios controles, pero conservan «No lo sé».
-    const usesOwnControls = ['capitales', 'trazo'].includes(gameData.currentOperation);
+    const usesOwnControls = ['capitales', 'trazo', 'lectura'].includes(gameData.currentOperation);
     answerInput.hidden = usesOwnControls;
     verifyBtn.hidden = usesOwnControls;
     document.getElementById('voice-answer-btn').hidden = usesOwnControls;
@@ -415,7 +462,8 @@ async function updateGameUI(gameData) {
         const playerInTurn = gameData.players[gameData.currentPlayerIndex];
         currentPlayerDisplay.textContent = playerInTurn ? `Turno de: ${playerInTurn.name}` : 'Esperando...';
         
-        if (canAnswer(gameData) && !(gameData.currentOperation === 'trazo' && trazoSubmissionPending)) {
+        if (canAnswer(gameData) && !(gameData.currentOperation === 'trazo' && trazoSubmissionPending) &&
+            !(gameData.currentOperation === 'lectura' && lecturaSubmissionPending)) {
             answerInput.disabled = false; verifyBtn.disabled = false; idkBtn.disabled = false;
             answerInput.placeholder = "¡Tu turno!";
             if (!usesOwnControls) answerInput.focus();
@@ -460,6 +508,7 @@ async function updateGameUI(gameData) {
         if (gameData.mapMode) document.getElementById('host-map-mode').value = gameData.mapMode;
         if (gameData.mapLang) document.getElementById('host-map-lang').value = gameData.mapLang;
         if (gameData.trazoDifficulty) document.getElementById('host-trazo-difficulty').value = gameData.trazoDifficulty;
+        if (gameData.lecturaLevel) document.getElementById('host-lectura-level').value = gameData.lecturaLevel;
     }
 }
 
@@ -467,7 +516,9 @@ async function updateGameUI(gameData) {
 socket.on('disconnect', () => {
     ++uiRevision;
     trazoSubmissionPending = false;
+    lecturaSubmissionPending = false;
     if (window.TrazoGame?.destroy) window.TrazoGame.destroy();
+    if (window.LecturaGame?.destroy) window.LecturaGame.destroy();
     voiceController.cancel();
     disableAnswerControls();
     pendingIdentity = null;
@@ -512,7 +563,14 @@ socket.on('identityRejected', ({ message, gameData }) => {
     identityModal.classList.add('active');
     alert(message || 'No se pudo seleccionar ese jugador.');
 });
-socket.on('answerRejected', ({ message, gameData }) => {
+socket.on('answerRejected', ({ message, gameData, operation, problemId }) => {
+    // Un rechazo tardío de Lectura no debe reinstalar un estado anterior.
+    if (operation === 'lectura' && (latestGameData?.currentOperation !== 'lectura' ||
+        problemId !== latestGameData?.currentProblem?.id)) return;
+    if (latestGameData?.currentOperation === 'lectura') {
+        lecturaSubmissionPending = false;
+        window.LecturaGame?.showResult({ operation: 'lectura', isCorrect: false });
+    }
     if (latestGameData?.currentOperation === 'trazo') {
         trazoSubmissionPending = false;
         window.TrazoGame?.showResult({ operation: 'trazo', isCorrect: false });
@@ -523,11 +581,15 @@ socket.on('answerRejected', ({ message, gameData }) => {
 });
 socket.on('newProblem', async (gameData) => {
     trazoSubmissionPending = false;
+    lecturaSubmissionPending = false;
     answerInput.value = ''; feedbackMessage.textContent = "";
     await updateGameUI(gameData);
 });
 
 socket.on('answerResult', (data) => {
+    if (data.operation === 'lectura' && (latestGameData?.currentOperation !== 'lectura' ||
+        (data.problemId != null && data.problemId !== latestGameData.currentProblem?.id))) return;
+    if (data.operation === 'lectura') lecturaSubmissionPending = false;
     if (data.operation === 'trazo' && (latestGameData?.currentOperation !== 'trazo' ||
         (data.problemId != null && data.problemId !== latestGameData.currentProblem?.id))) return;
     if (data.operation === 'trazo') trazoSubmissionPending = false;
@@ -577,7 +639,7 @@ socket.on('answerResult', (data) => {
         }
 
     } else {
-        feedbackMessage.textContent = data.operation !== 'piramide' && data.correctAnswer != null
+        feedbackMessage.textContent = data.operation === 'lectura' ? 'Puedes volver a intentarlo o usar una pista.' : data.operation !== 'piramide' && data.correctAnswer != null
             ? `La respuesta correcta era ${data.correctAnswer}. Sigue intentando. 🤔` : "¡Ups! Inténtalo de nuevo. 🤔";
         feedbackMessage.className = "feedback error";
         feedbackMessage.style.color = ""; 
@@ -615,8 +677,14 @@ idkBtn.addEventListener('click', () => {
         // 🛡️ BLOQUEO INMEDIATO
         answerInput.disabled = true; verifyBtn.disabled = true; idkBtn.disabled = true;
         if (latestGameData?.currentOperation === 'trazo') trazoSubmissionPending = true;
+        const lectura = latestGameData?.currentOperation === 'lectura';
+        if (lectura) {
+            lecturaSubmissionPending = true;
+            window.LecturaGame?.refresh();
+        }
         voiceController.sync();
-        socket.emit('idkAnswer');
+        if (lectura) socket.emit('idkAnswer', { problemId: latestGameData.currentProblem.id });
+        else socket.emit('idkAnswer');
     }
 });
 
@@ -635,7 +703,7 @@ function sendAnswer() {
 
 document.querySelectorAll('.op-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-        if (canAnswer(latestGameData) && !trazoSubmissionPending && !answerInput.disabled) socket.emit('changeOperation', btn.getAttribute('data-op'));
+        if (canAnswer(latestGameData) && !trazoSubmissionPending && !lecturaSubmissionPending && !answerInput.disabled) socket.emit('changeOperation', btn.getAttribute('data-op'));
         else alert("¡Solo el jugador de turno puede cambiar la operación!");
     });
 });
@@ -686,6 +754,10 @@ document.getElementById('btn-open-stats').addEventListener('click', () => {
                 <div style="display: flex; justify-content: space-between; padding: 5px 0; background: rgba(41, 128, 185, 0.1); border-radius: 5px; margin-top: 5px;">
                     <span style="color: #333; font-weight: bold;">✏️ Un solo trazo:</span>
                     <span><span style="color: #2ECC71; font-weight: bold;">✔ ${p.stats.trazo?.bien || 0}</span> <span style="color: #ccc;">|</span> <span style="color: #E74C3C; font-weight: bold;">✖ ${p.stats.trazo?.mal || 0}</span></span>
+                </div>
+                <div style="display: flex; justify-content: space-between; padding: 5px 0; background: rgba(41, 128, 185, 0.1); border-radius: 5px; margin-top: 5px;">
+                    <span style="color: #333; font-weight: bold;">📖 Lectura:</span>
+                    <span style="color: #2ECC71; font-weight: bold;">✔ ${p.stats.lectura?.bien || 0}</span>
                 </div>
             </div>`;
     });
@@ -782,6 +854,7 @@ socket.on('gameEnded', (data) => {
         { key: 'banderas', label: 'BANDERAS', icon: '🌍', color: '#005C53' },
         { key: 'capitales', label: 'CAPITALES', icon: '🏙️', color: '#1765cd' },
         { key: 'trazo', label: 'UN SOLO TRAZO', icon: '✏️', color: '#d97706' },
+        { key: 'lectura', label: 'LECTURA', icon: '📖', color: '#7954a8' },
         { key: 'piramide', label: 'PIRÁMIDE MÍSTICA', icon: '🔺', color: '#9333ea' } // <-- ¡NUEVO!
     ];
 
@@ -920,6 +993,13 @@ if (btnUpdateCapitales) {
 }
 
 // --- LÓGICA PARA ENTRAR Y SALIR DEL MODO ESPECTADOR (SOLO HOST) ---
+const btnUpdateLectura = document.getElementById('btn-update-lectura');
+if (btnUpdateLectura) {
+    btnUpdateLectura.addEventListener('click', () => {
+        socket.emit('updateConfig', { operation: 'lectura', level: document.getElementById('host-lectura-level').value });
+    });
+}
+
 const btnTogglePlayer = document.getElementById('btn-toggle-player');
 if (btnTogglePlayer) {
     btnTogglePlayer.addEventListener('click', () => {

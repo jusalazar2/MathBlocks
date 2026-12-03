@@ -110,6 +110,17 @@
                         <button id="btn-update-trazo" class="btn-primary" style="width: 100%; padding: 5px 10px; font-size: 12px;">Aplicar dificultad</button>
                     </div>
 
+                    <div id="config-lectura" class="game-config" style="display: none;">
+                        <label for="host-lectura-level" style="font-size: 12px; color: #ddd;">Nivel de lectura:</label>
+                        <select id="host-lectura-level" style="width: 100%; padding: 5px; border-radius: 5px; border: none; margin: 5px 0 10px;">
+                            <option value="silabas">S&#237;labas</option>
+                            <option value="palabras">Palabras</option>
+                            <option value="frases">Frases</option>
+                            <option value="parrafos">P&#225;rrafos</option>
+                        </select>
+                        <button id="btn-update-lectura" class="btn-primary" style="width: 100%; padding: 5px 10px; font-size: 12px;">Aplicar nivel</button>
+                    </div>
+
                     <!-- Config Mapamundi -->
                     <div id="config-mapamundi" class="game-config" style="display: none;">
                         <label style="font-size: 12px; color: #ddd;">Modo de Visualización:</label>
@@ -152,6 +163,12 @@
                 </div>
             </header>
 
+            <section aria-label="Controles de voz" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                <button type="button" id="speech-test-btn" class="btn-outline" aria-describedby="speech-status">Activar/probar voz</button>
+                <button type="button" id="speech-repeat-btn" class="btn-outline" aria-describedby="speech-status" disabled>Repetir última respuesta</button>
+                <span id="speech-status" role="status" aria-live="polite" style="color: #24476c;">Pulsa Activar/probar voz en este dispositivo.</span>
+            </section>
+
             <!-- MENÚ DE JUEGOS (SCROLL HORIZONTAL) -->
             <div class="menu-central" id="game-controls-area" style="display: none;">
                 <!-- Este contenedor ahora permitirá scroll si agregamos muchos juegos -->
@@ -163,6 +180,7 @@
                     <button class="op-btn" data-op="banderas"><span class="op-icon">🌍</span><span class="op-text">Banderas</span></button>
                     <button class="op-btn" data-op="capitales"><span class="op-icon">🏙️</span><span class="op-text">Capitales</span></button>
                     <button class="op-btn" data-op="trazo"><span class="op-icon">✏️</span><span class="op-text">Un solo trazo</span></button>
+                    <button class="op-btn" data-op="lectura"><span class="op-icon">&#128214;</span><span class="op-text">Lectura</span></button>
                     <button class="op-btn" data-op="mapamundi"><span class="op-icon">🗺️</span><span class="op-text">Mapa</span></button>
                     <button class="op-btn" data-op="piramide"><span class="op-icon">🔺</span><span class="op-text">Pirámide</span></button>
                 </div>

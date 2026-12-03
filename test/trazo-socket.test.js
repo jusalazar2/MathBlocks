@@ -304,7 +304,7 @@ test('three unique trazo failures reveal a valid solution to every client and ad
     assert.equal(result.operation, 'trazo');
     assert.equal(result.problemId, problem.id);
     assert.equal(result.failures, 3);
-    assert.ok(result.revealMs >= 8000 && result.revealMs <= 12000, 'advertised reveal is 8–12 seconds');
+    assert.ok(result.revealMs >= 9000 && result.revealMs <= 25000, 'reveal accommodates the length of the solution');
     assert.deepEqual(result.players[0].stats.trazo, { bien: 0, mal: 3 });
     assertSolution(problem, result.solution);
     assert.deepEqual(result.solution, results[0].solution);
@@ -354,7 +354,7 @@ test('idkAnswer reveals to all clients without a penalty and advances to the nex
     assert.equal(result.isCorrect, 'skipped');
     assert.equal(result.problemId, problem.id);
     assert.equal(result.operation, 'trazo');
-    assert.ok(result.revealMs >= 8000 && result.revealMs <= 12000);
+    assert.ok(result.revealMs >= 9000 && result.revealMs <= 25000);
     assert.deepEqual(result.players[0].stats.trazo, { bien: 0, mal: 2 });
     assertSolution(problem, result.solution);
     assert.deepEqual(result.solution, results[0].solution);

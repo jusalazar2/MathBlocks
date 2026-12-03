@@ -1,0 +1,10 @@
+.lectura-game{--ink:#25304b;--accent:#6c4ed1;color:var(--ink);background:linear-gradient(145deg,#fffaf0,#f5f1ff);border:1px solid #e1d9f8;border-radius:24px;padding:clamp(1rem,4vw,2rem);box-shadow:0 8px 26px #30206014}
+.lectura-game h2{margin:.15rem 0 .5rem;font-size:clamp(1.4rem,4vw,2rem)}
+.lectura-eyebrow{text-transform:uppercase;letter-spacing:.1em;font-size:.8rem;font-weight:800;color:#6942bc}
+.lectura-picture{display:grid;place-items:center;margin:1rem auto;width:clamp(110px,24vw,160px);height:clamp(110px,24vw,160px);border-radius:28px;background:#fff;box-shadow:0 5px 18px #422b7c18;font-size:clamp(4rem,14vw,6rem)}
+.lectura-picture svg{width:80%;height:80%}
+.lectura-game button{min-height:44px;border:1px solid #c9bcea;border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-weight:700;padding:.55rem .85rem;cursor:pointer}
+.lectura-game button:hover:not(:disabled){border-color:var(--accent);background:#f2edff}.lectura-game button:focus-visible,.lectura-game input:focus-visible{outline:3px solid #ffb72b;outline-offset:2px}
+.lectura-game button:disabled{opacity:.55;cursor:not-allowed}.lectura-actions,.lectura-syllables,.lectura-tiles{display:flex;flex-wrap:wrap;gap:.5rem;margin:.65rem 0 1rem}.lectura-actions{align-items:center}
+.lectura-game .lectura-syllable{font-size:1.25rem;min-width:3rem;background:#fff}.lectura-game .lectura-syllable.recognized{background:#cbf0dc;border-color:#459e6d;color:#164f31}.lectura-game .lectura-syllable.active{background:#ffdb76;border-color:#d89c07;color:#302200}.lectura-game .lectura-tile{background:#e8f5ff;border-color:#b4d8f3}.lectura-game .lectura-verify{background:#6443c4;border-color:#6443c4;color:white}.lectura-game .lectura-verify:hover:not(:disabled){background:#5031af;color:white}
+.lectura-label,.lectura-game label{display:block;font-weight:750;margin:.75rem 0 .25rem}.lectura-game input{box-sizing:border-box;width:100%;padding:.8rem;border:2px solid #cbbfe5;border-radius:12px;font:inherit;font-size:1.1rem;color:var(--ink);background:#fff}.lectura-privacy{font-size:.82rem;color:#4e5265;line-height:1.4}.lectura-status{min-height:1.5em;font-weight:700;color:#4b397c}

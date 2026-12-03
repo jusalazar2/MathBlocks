@@ -17,6 +17,7 @@ function client(options = {}) {
       this.children = [];
       this.listeners = {};
       this.attributes = {};
+      this.parentNode = null;
       this.textContent = '';
       this.value = '';
       this.disabled = false;
@@ -36,7 +37,11 @@ function client(options = {}) {
     }
     set innerHTML(value) { this._html = value; this.children = []; }
     get innerHTML() { return this._html || ''; }
-    appendChild(child) { this.children.push(child); return child; }
+    appendChild(child) { this.children.push(child); child.parentNode = this; return child; }
+    remove() {
+      if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(child => child !== this);
+      this.parentNode = null;
+    }
     addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
     setAttribute(name, value) { this.attributes[name] = String(value); }
     getAttribute(name) { return this.attributes[name] ?? null; }
@@ -53,7 +58,12 @@ function client(options = {}) {
   };
   const interaction = new Element();
   const doc = {
-    getElementById: el,
+    getElementById: id => {
+      if (id.startsWith('script-') || id.startsWith('css-')) {
+        return [...doc.body.children, ...doc.head.children].find(child => child.id === id) || null;
+      }
+      return el(id);
+    },
     createElement: () => new Element(),
     querySelector: selector => selector === '.interaction-card' ? interaction : null,
     querySelectorAll: selector => selector === '.identity-btn'
@@ -89,7 +99,7 @@ function client(options = {}) {
     alert: text => alerts.push(text), confirm: () => true,
     console, fetch: options.fetch || (async () => ({ text: async () => '' }))
   }, { filename: 'public/app.js' });
-  return { socket, el, sent, alerts };
+  return { socket, el, sent, alerts, doc, window };
 }
 
 function game(players, currentPlayerIndex = 0, extra = {}) {
@@ -248,6 +258,55 @@ test('late module fetch cannot replace a newer game screen', async () => {
   await oldState;
   assert.equal(mount.innerHTML, 'math screen');
   assert.equal(mount.getAttribute('data-current'), 'matematicas');
+});
+
+test('intermediate syncState waits for the same slow module and renders only the latest state', async () => {
+  const c = client();
+  const updates = [];
+  const first = game([free('Ana')], 0, { currentOperation: 'banderas', currentProblem: { id: 1 } });
+  const latest = game([free('Ana')], 0, { currentOperation: 'banderas', currentProblem: { id: 2 } });
+  const pendingFirst = c.socket.receive('syncState', { gameData: first });
+  await flush(); await flush();
+  const script = c.doc.getElementById('script-banderas');
+  assert.ok(script);
+  assert.equal(c.el('game-mount-point').getAttribute('data-current'), 'banderas');
+  let secondFinished = false;
+  const pendingLatest = c.socket.receive('syncState', { gameData: latest }).then(() => { secondFinished = true; });
+  await flush();
+  assert.equal(secondFinished, false);
+  assert.equal(c.doc.body.children.filter(child => child.id === 'script-banderas').length, 1);
+  c.window.FlagsGame = { update: state => updates.push(state.currentProblem.id) };
+  script.onload();
+  await Promise.all([pendingFirst, pendingLatest]);
+  assert.deepEqual(updates, [2]);
+  assert.ok(c.doc.getElementById('css-banderas'));
+});
+
+test('script error releases concurrent updates, keeps controls disabled and permits retry', async () => {
+  const c = client();
+  const state = game([free('Ana')], 0, { currentOperation: 'banderas', currentProblem: { id: 1 } });
+  const first = c.socket.receive('syncState', { gameData: state });
+  await flush(); await flush();
+  const script = c.doc.getElementById('script-banderas');
+  assert.ok(script);
+  const second = c.socket.receive('syncState', { gameData: state });
+  await flush();
+  script.onerror();
+  await Promise.all([first, second]);
+  assert.equal(c.doc.getElementById('script-banderas'), null);
+  assert.equal(c.el('answer-input').disabled, true);
+  assert.equal(c.el('verify-btn').disabled, true);
+  const retry = c.socket.receive('syncState', { gameData: state });
+  await flush();
+  const retryScript = c.doc.getElementById('script-banderas');
+  assert.ok(retryScript);
+  assert.notEqual(retryScript, script);
+  const updates = [];
+  c.window.FlagsGame = { update: value => updates.push(value.currentProblem.id) };
+  retryScript.onload();
+  await retry;
+  assert.deepEqual(updates, [1]);
+  assert.ok(c.doc.getElementById('css-banderas'));
 });
 
 test('closed room after participant reconnect is not retried indefinitely', async () => {
